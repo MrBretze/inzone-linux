@@ -67,6 +67,9 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         assert state["active_profile"] == "original"
         assert state["device"]["connected"] is False
         assert len(state["profiles"]) == 5
+        assert state["playback_frame_choices"] == [32, 64, 128, 256, 512]
+        assert state["default_playback_frames"] == 64
+        assert all(profile["options"]["playback_frames"] == 64 for profile in state["profiles"])
         assert len(state["device_fields"]) == 14
         assert "bass_boost" in state["presets"]
         if len(sys.argv) > 3:
@@ -98,6 +101,8 @@ with tempfile.TemporaryDirectory(prefix="inzone-dbus-test-") as directory:
         assert state["automation"]["rules"] == []
         state = call("DeleteProfile", identifier)
         assert len(state["profiles"]) == 5
+        rejected("SetProfileOptions", "balanced", '{"playback_frames":48}', message="playback_frames")
+        rejected("SetProfileOptions", "balanced", '{"playback_frames":128}', message="offline")
         rejected("SetProfileOptions", "voice", '{"mic_agc":1}', message="must be a boolean")
         rejected("SetProfileOptions", "voice", '{"mic_agc":true}', message="offline")
         rejected("SetDeviceField", "firmware", value=1, message="Unknown device field")

@@ -57,6 +57,7 @@ private struct DisplayOptions: Sendable {
     var equalizerEnabled = false
     var soundMode = "standard"
     var baseEqualizer = true
+    var playbackFrames = ProfileOptions.defaultPlaybackFrames
 
     init() {}
     init(_ options: ProfileOptions) {
@@ -68,6 +69,7 @@ private struct DisplayOptions: Sendable {
         equalizerEnabled = options.equalizerEnabled
         soundMode = options.soundMode
         baseEqualizer = options.baseEqualizer
+        playbackFrames = options.playbackFrames
     }
 }
 
@@ -232,7 +234,7 @@ private actor TerminalWorker {
         state.current = try controller.status()
         state.profiles = try controller.availableProfiles().map(TerminalProfileItem.init) + [.restore]
         for profile in state.profiles where !profile.isRestore {
-            state.details[profile.identifier] = configurationDetails(profile.templateProfile)
+            state.details[profile.identifier] = configurationDetails(profile)
         }
         state.personalizationInstalled = FileManager.default.fileExists(
             atPath: controller.paths.shareDirectory.appendingPathComponent("personal/manifest.json").path
@@ -241,7 +243,8 @@ private actor TerminalWorker {
         return state
     }
 
-    func configurationDetails(_ name: String) -> [String] {
+    func configurationDetails(_ profile: TerminalProfileItem) -> [String] {
+        let name = profile.templateProfile
         do {
             let path = controller.paths.configDirectory.appendingPathComponent(name + ".conf")
             let raw = try String(contentsOf: path, encoding: .utf8).split(separator: "\n")
@@ -252,8 +255,11 @@ private actor TerminalWorker {
             let properties = actions?["update-props"] as? [String: Any]
             let latency = (properties?["node.latency"] as? String ?? "").split(separator: "/")
             var result = ["Output: 48 kHz / 16 bit · Stereo"]
-            if latency.count == 2, let samples = Double(latency[0]), let rate = Double(latency[1]), rate > 0 {
-                result.append(String(format: "Latency request: %.0f samples (%.2f ms)", samples, samples / rate * 1000))
+            if name != "voice" {
+                let frames = profile.options.playbackFrames
+                result.append(String(format: "Game request: %d frames (%.2f ms)", frames, Double(frames) / 48))
+            } else if latency.count == 2, let samples = Double(latency[0]), let rate = Double(latency[1]), rate > 0 {
+                result.append(String(format: "Chat request: %.0f frames (%.2f ms)", samples, samples / rate * 1000))
             }
             let suspend = properties?["session.suspend-timeout-seconds"] as? Int ?? 5
             result.append(suspend == 0 ? "Output suspend: Disabled" : "Output suspend: \(suspend)s")

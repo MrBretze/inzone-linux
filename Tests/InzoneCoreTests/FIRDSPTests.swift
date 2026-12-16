@@ -84,11 +84,15 @@ final class FIRDSPTests: XCTestCase {
             let directory = root.appendingPathComponent(path)
             try requireVendorBank(directory)
             var source = finiteSource(frames: 1_059)
+            source[0][0] = -Float(bitPattern: 0x2f7f_ffff)
+            source[1][1] = Float(bitPattern: 0x2f80_0000)
+            source[2][9] = -Float(bitPattern: 0x2f80_0000)
             source[3][10] = .infinity
             source[5][538] = Float(bitPattern: 0x7fc1_2345)
             let expected = disassemblyOracle(source: source, coefficients: try loadCoefficients(directory))
             let instance = try FIRTestInstance(library: library, descriptor: descriptor, dataRoot: root)
-            for blocks in [[32], [256], [1, 7, 8, 11, 511, 3, 256]] {
+            let sizes = ProfileOptions.playbackFrameChoices.map { [$0] }
+            for blocks in sizes + [[1, 7, 8, 11, 511, 3, 256], [519, 16, 513, 11]] {
                 let result = try instance.render(source: source, blocks: blocks, inPlace: true)
                 assertExact(result.output, expected)
             }
@@ -103,7 +107,7 @@ final class FIRDSPTests: XCTestCase {
         // End on a partial group after crossing the history window twice.
         var source = finiteSource(frames: 1_071)
         for channel in 0..<8 {
-            for edge in [15, 16, 31, 32, 511, 512, 526, 527, 528, 1_053, 1_054] {
+            for edge in [15, 16, 31, 32, 511, 512, 526, 527, 528, 529, 1_053, 1_054, 1_055, 1_056] {
                 source[channel][edge] = Float(channel + 1) * (edge.isMultiple(of: 2) ? -0.125 : 0.125)
             }
         }

@@ -20,8 +20,6 @@ public struct GraphRenderer: Sendable {
         }
     }
 
-    // The spatial limiter reports its own delay independently of the PipeWire scheduling period.
-    private static let filterLatency = "256/48000"
     public static let game = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
     public static let sink = "inzone.sony-surround"
     public static let downmixSink = "inzone.sony-downmix"
@@ -63,6 +61,14 @@ public struct GraphRenderer: Sendable {
         guard var config = try JSONSupport.decode(Data(text.utf8)) as? [String: Any] else {
             throw InzoneError.message("Profile configuration must be a JSON object")
         }
+        if !resolved.isVoice {
+            guard var alsaRules = (config["monitor.alsa.rules"] ?? []) as? [[String: Any]] else {
+                throw InzoneError.message("Invalid ALSA monitor rules")
+            }
+            // Apply this after the template so Chat and the microphone retain their original settings.
+            alsaRules.append(Self.gamePlaybackRule(frames: options.playbackFrames))
+            config["monitor.alsa.rules"] = alsaRules
+        }
         var softwareGraphs: [[String: Any]] = []
         if includeVirtualSinks, resolved.isSurround {
             let assets = options.hrtf == "personal" ? paths.shareDirectory.appendingPathComponent("personal") : paths.assetsDirectory
@@ -70,11 +76,15 @@ public struct GraphRenderer: Sendable {
                 throw InzoneError.message("Import HRTF filters before activating surround")
             }
             softwareGraphs = try InputChannelLayout.allCases.map {
-                try buildSurround(assets: assets, plugin: paths.pluginURL, layout: $0)
+                try buildSurround(
+                    assets: assets, plugin: paths.pluginURL, layout: $0, playbackFrames: options.playbackFrames
+                )
             }
         } else if includeVirtualSinks, !resolved.isVoice {
             softwareGraphs = try InputChannelLayout.allCases.map {
-                try buildDownmix(assets: paths.assetsDirectory, plugin: paths.pluginURL, layout: $0)
+                try buildDownmix(
+                    assets: paths.assetsDirectory, plugin: paths.pluginURL, layout: $0, playbackFrames: options.playbackFrames
+                )
             }
         }
         let plugin = try daemonPlugin()
@@ -150,8 +160,26 @@ public struct GraphRenderer: Sendable {
         )
     }
 
+    private static func gamePlaybackRule(frames: Int) -> [String: Any] {
+        // The H9 II batch endpoint halves the requested ALSA period to one 48-frame USB packet.
+        // PipeWire caps the quantum at half the buffer. Keep at least three hardware periods.
+        let packet = 48
+        let periods = max(3, (2 * frames + packet - 1) / packet)
+        return [
+            "matches": [["node.name": game]],
+            "actions": ["update-props": [
+                "node.latency": "\(frames)/48000",
+                "api.alsa.period-size": 2 * packet,
+                "api.alsa.period-num": periods,
+                "api.alsa.headroom": 0,
+                "api.alsa.disable-batch": false,
+            ] as [String: Any]],
+        ]
+    }
+
     public func buildDownmix(
-        assets: URL, plugin: URL, layout: InputChannelLayout = .sevenPointOne
+        assets: URL, plugin: URL, layout: InputChannelLayout = .sevenPointOne,
+        playbackFrames: Int = ProfileOptions.defaultPlaybackFrames
     ) throws -> [String: Any] {
         let assets = assets.standardizedFileURL.resolvingSymlinksInPath()
         let plugin = plugin.standardizedFileURL.resolvingSymlinksInPath()
@@ -203,13 +231,14 @@ public struct GraphRenderer: Sendable {
                 "node.description": "INZONE H9 II - Sony Downmix " + layoutDescription(layout),
                 "media.class": "Audio/Sink", "audio.channels": layout.channels.count,
                 "audio.position": layout.channels,
-                "node.latency": Self.filterLatency, "node.rate": "1/48000", "priority.session": 1500,
+                "node.latency": "\(playbackFrames)/48000", "node.rate": "1/48000", "priority.session": 1500,
                 "stream.dont-remix": true, "channelmix.upmix": false,
             ],
             "playback.props": [
                 "node.name": outputName(surround: false, layout: layout),
                 "node.description": "Sony Downmix to INZONE Game " + layoutDescription(layout),
                 "audio.channels": 2, "audio.position": ["FL", "FR"], "node.passive": true,
+                "node.latency": "\(playbackFrames)/48000",
                 "target.object": Self.game, "node.dont-fallback": true, "node.dont-reconnect": false,
                 "node.linger": true, "stream.dont-remix": true,
             ],
@@ -218,7 +247,8 @@ public struct GraphRenderer: Sendable {
 
     public func buildSurround(
         assets: URL, plugin: URL, drc: Int = 0,
-        layout: InputChannelLayout = .sevenPointOne
+        layout: InputChannelLayout = .sevenPointOne,
+        playbackFrames: Int = ProfileOptions.defaultPlaybackFrames
     ) throws -> [String: Any] {
         let assets = assets.standardizedFileURL.resolvingSymlinksInPath()
         let plugin = plugin.standardizedFileURL.resolvingSymlinksInPath()
@@ -275,13 +305,14 @@ public struct GraphRenderer: Sendable {
                 "node.description": "INZONE H9 II - Sony Surround " + layoutDescription(layout),
                 "media.class": "Audio/Sink", "audio.channels": layout.channels.count,
                 "audio.position": layout.channels,
-                "node.latency": Self.filterLatency, "node.rate": "1/48000", "priority.session": 1500,
+                "node.latency": "\(playbackFrames)/48000", "node.rate": "1/48000", "priority.session": 1500,
                 "stream.dont-remix": true, "channelmix.upmix": false,
             ],
             "playback.props": [
                 "node.name": outputName(surround: true, layout: layout),
                 "node.description": "Sony HRTF to INZONE Game " + layoutDescription(layout),
                 "audio.channels": 2, "audio.position": ["FL", "FR"], "node.passive": true,
+                "node.latency": "\(playbackFrames)/48000",
                 "target.object": Self.game, "node.dont-fallback": true, "node.dont-reconnect": false,
                 "node.linger": true, "stream.dont-remix": true,
             ],

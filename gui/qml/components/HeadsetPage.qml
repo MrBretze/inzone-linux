@@ -8,6 +8,7 @@ ColumnLayout {
     required property var app
     spacing: 16
     Surface {
+        objectName: "noiseControlPanel"
         theme: page.app.theme
         Layout.fillWidth: true
         contentItem: ColumnLayout {

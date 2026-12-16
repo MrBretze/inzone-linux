@@ -58,9 +58,74 @@ final class SettingsTests: XCTestCase {
             XCTAssertEqual(try store.decode(Data(#"{"music":{"drc":2}}"#.utf8))["music"], ProfileOptions(drc: 2))
             let encoded = try store.encode(["music": ProfileOptions()])
             let value = try XCTUnwrap(JSONSupport.decode(Data(encoded.utf8)) as? [String: [String: Any]])
-            XCTAssertEqual(Set(value["music"]!.keys), Set(["drc", "output_alc", "mic_agc", "hrtf", "eq", "eq_enable", "sound_mode", "base_eq"]))
+            XCTAssertEqual(Set(value["music"]!.keys), Set(["drc", "output_alc", "mic_agc", "hrtf", "eq", "eq_enable", "sound_mode", "base_eq", "playback_frames"]))
             let codable = try JSONSupport.decode(JSONEncoder().encode(ProfileOptions())) as? [String: Any]
             XCTAssertEqual(Set(try XCTUnwrap(codable).keys), Set(value["music"]!.keys))
+        }
+    }
+
+    func testPlaybackFramesMigrateAndPersistPerProfile() throws {
+        try fixture { paths in
+            let store = SettingsStore(paths: paths)
+            let legacy = try XCTUnwrap(store.decode(Data(#"{"music":{"drc":1}}"#.utf8))["music"])
+            XCTAssertEqual(store.dictionary(legacy)["playback_frames"] as? Int, 64)
+            var fields = store.dictionary(legacy)
+            fields.removeValue(forKey: "playback_frames")
+            let oldProfile = try JSONDecoder().decode(ProfileOptions.self, from: JSONSerialization.data(withJSONObject: fields))
+            XCTAssertEqual(oldProfile, legacy)
+            for frames in [32, 64, 128, 256, 512] {
+                let selected = try store.updated(legacy, with: ["playback_frames": frames])
+                try store.save(["music": selected])
+                XCTAssertEqual(store.dictionary(try store.options("music"))["playback_frames"] as? Int, frames)
+                XCTAssertEqual(store.dictionary(try store.options("balanced"))["playback_frames"] as? Int, 64)
+                let copy = try SoundProfileStore(paths: paths).clone("music")
+                XCTAssertEqual(try store.options(copy.identifier), selected)
+                XCTAssertEqual(try store.updated(selected, with: ["drc": 1]), selected)
+            }
+        }
+    }
+
+    func testPlaybackFramesOnlyOverrideGameAndItsVirtualSinks() throws {
+        try fixture { paths in
+            try prepareDownmix(paths)
+            let store = SettingsStore(paths: paths)
+            let template = try String(contentsOf: root.appendingPathComponent("configs/music.conf"), encoding: .utf8)
+            let renderer = GraphRenderer(paths: paths)
+            for frames in [64, 32, 128, 256, 512] {
+                if frames != 64 {
+                    try store.save(["music": store.updated(ProfileOptions(), with: ["playback_frames": frames])])
+                }
+                let result = try renderer.renderConfigurations(profile: "music", template: template)
+                let alsa = try XCTUnwrap(configuration(result.wirePlumber)["monitor.alsa.rules"] as? [[String: Any]])
+                let original = try XCTUnwrap(configuration(template)["monitor.alsa.rules"] as? [[String: Any]])
+                XCTAssertEqual(alsa.count, original.count + 1)
+                XCTAssertEqual(try JSONSupport.encode(Array(alsa.prefix(original.count))), try JSONSupport.encode(original))
+                let game = try XCTUnwrap(alsa.last)
+                XCTAssertEqual(game["matches"] as? [[String: String]], [["node.name": GraphRenderer.game]])
+                let actions = try XCTUnwrap(game["actions"] as? [String: Any])
+                let props = try XCTUnwrap(actions["update-props"] as? [String: Any])
+                XCTAssertEqual(props["node.latency"] as? String, "\(frames)/48000")
+                XCTAssertEqual(props["api.alsa.period-size"] as? Int, 96)
+                XCTAssertEqual(props["api.alsa.headroom"] as? Int, 0)
+                XCTAssertEqual(props["api.alsa.disable-batch"] as? Bool, false)
+                let periods = try XCTUnwrap(props["api.alsa.period-num"] as? Int)
+                XCTAssertEqual(periods, max(3, (2 * frames + 47) / 48))
+                let modules = try XCTUnwrap(configuration(result.pipeWire)["context.modules"] as? [[String: Any]])
+                XCTAssertEqual(modules.count, 3)
+                for module in modules {
+                    let args = try XCTUnwrap(module["args"] as? [String: Any])
+                    for key in ["capture.props", "playback.props"] {
+                        let props = try XCTUnwrap(args[key] as? [String: Any])
+                        XCTAssertEqual(props["node.latency"] as? String, "\(frames)/48000")
+                        XCTAssertNil(props["node.force-quantum"])
+                    }
+                }
+            }
+            let voice = try String(contentsOf: root.appendingPathComponent("configs/voice.conf"), encoding: .utf8)
+            let result = try renderer.renderConfigurations(profile: "voice", template: voice)
+            let before = try XCTUnwrap(configuration(voice)["monitor.alsa.rules"])
+            let after = try XCTUnwrap(configuration(result.wirePlumber)["monitor.alsa.rules"])
+            XCTAssertEqual(try JSONSupport.encode(before), try JSONSupport.encode(after))
         }
     }
 
@@ -78,6 +143,10 @@ final class SettingsTests: XCTestCase {
                 #"{"music":{"eq":[0,0,0,0,0,0,0,0,0,0.5]}}"#,
                 #"{"music":{"eq":[0,0,0,0,0,0,0,0,0,13]}}"#,
                 #"{"music":{"eq":[0]}}"#,
+                #"{"music":{"playback_frames":true}}"#, #"{"music":{"playback_frames":64.0}}"#,
+                #"{"music":{"playback_frames":"64"}}"#, #"{"music":{"playback_frames":null}}"#,
+                #"{"music":{"playback_frames":48}}"#, #"{"music":{"playback_frames":0}}"#,
+                #"{"music":{"playback_frames":1024}}"#, #"{"music":{"playback_frames":-32}}"#,
             ] {
                 XCTAssertThrowsError(try store.decode(Data(text.utf8)), text)
             }
@@ -372,7 +441,7 @@ final class SettingsTests: XCTestCase {
             for layout in GraphRenderer.InputChannelLayout.allCases {
                 let surround = try renderer.buildSurround(assets: paths.assetsDirectory, plugin: paths.pluginURL, layout: layout)
                 let capture = try XCTUnwrap(surround["capture.props"] as? [String: Any])
-                XCTAssertEqual(capture["node.latency"] as? String, "256/48000", layout.rawValue)
+                XCTAssertEqual(capture["node.latency"] as? String, "64/48000", layout.rawValue)
             }
             let complete = try renderer.buildSurround(assets: paths.assetsDirectory, plugin: paths.pluginURL, drc: 2)
             let graph = try XCTUnwrap(complete["filter.graph"] as? [String: Any])
@@ -412,7 +481,7 @@ final class SettingsTests: XCTestCase {
             XCTAssertEqual((spatial["control"] as? [String: Int])?["Boost"], 1)
             let capture = try XCTUnwrap(complete["capture.props"] as? [String: Any])
             XCTAssertEqual(capture["node.name"] as? String, GraphRenderer.downmixSevenPointOneSink)
-            XCTAssertEqual(capture["node.latency"] as? String, "256/48000")
+            XCTAssertEqual(capture["node.latency"] as? String, "64/48000")
             XCTAssertEqual(capture["audio.position"] as? [String], GraphRenderer.channels)
             let rendered = try renderer.renderConfigurations(profile: "music", template: "{}")
             let wirePlumber = try configuration(rendered.wirePlumber)
@@ -423,7 +492,7 @@ final class SettingsTests: XCTestCase {
             let layouts = try modules.map { module -> (String, [String]) in
                 let arguments = try XCTUnwrap(module["args"] as? [String: Any])
                 let capture = try XCTUnwrap(arguments["capture.props"] as? [String: Any])
-                XCTAssertEqual(capture["node.latency"] as? String, "256/48000")
+                XCTAssertEqual(capture["node.latency"] as? String, "64/48000")
                 return (
                     try XCTUnwrap(capture["node.name"] as? String),
                     try XCTUnwrap(capture["audio.position"] as? [String])

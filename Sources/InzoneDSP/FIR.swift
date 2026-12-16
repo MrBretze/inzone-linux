@@ -13,8 +13,8 @@ struct FIRState {
     private static var internalToPublic: InlineArray<8, Int> { [2, 0, 1, 6, 7, 4, 5, 3] }
     // On AVX2 the two eight-frame halves share coefficient broadcasts without changing the tap order.
     private typealias Frames = SIMD16<Float>
-    // Mirroring keeps each vector load contiguous even when the oldest tap crosses the ring boundary.
-    private static var window: Int { taps + Frames.scalarCount - 1 }
+    // One extra group keeps the window aligned to 16 frames. Its mirror makes tap loads contiguous across wraps.
+    private static var window: Int { taps + Frames.scalarCount }
     private static var historyStride: Int { 2 * window }
     private static var historyCount: Int { channels * historyStride }
     private static let denormalThreshold = Float(bitPattern: 0x2f80_0000)
@@ -70,27 +70,52 @@ struct FIRState {
         while offset < frames {
             let count = min(Frames.scalarCount, frames - offset)
             // Capture every channel before writing either output because LADSPA buffers may alias.
-            for frame in offset..<(offset + count) {
-                position = position == 0 ? Self.window - 1 : position - 1
+            if count == Frames.scalarCount && position + count <= Self.window {
                 for channel in 0..<Self.channels {
-                    let input = ports[Self.internalToPublic[channel]]?[frame] ?? 0
-                    let sample: Float = dspAbsoluteFloat(input) < Self.denormalThreshold ? 0 : input
-                    if !sample.isFinite { nonfiniteTail = Self.taps + (frame - offset) }
-                    let index = channel * Self.historyStride + position
-                    history[index] = sample
-                    history[index + Self.window] = sample
+                    let input = ports[Self.internalToPublic[channel]].map {
+                        UnsafeRawPointer($0 + offset).loadUnaligned(as: Frames.self)
+                    } ?? .zero
+                    // Mask the sign only for comparisons, preserving NaN payloads and the exact cutoff.
+                    let bits = unsafeBitCast(input, to: SIMD16<UInt32>.self)
+                    let magnitude = unsafeBitCast(bits & 0x7fff_ffff, to: Frames.self)
+                    let samples = input.replacing(with: Frames.zero, where: magnitude .< Self.denormalThreshold)
+                    if bank == .downmix && !all(magnitude .< Float.infinity) {
+                        // Conservatively keep all taps until even the last lane has left the history.
+                        nonfiniteTail = Self.taps + count - 1
+                    }
+                    let start = history + channel * Self.historyStride + position
+                    UnsafeMutableRawPointer(start).storeBytes(of: samples, as: Frames.self)
+                    UnsafeMutableRawPointer(start + Self.window).storeBytes(of: samples, as: Frames.self)
+                }
+            } else {
+                for lane in 0..<count {
+                    let cursor = (position + lane) % Self.window
+                    for channel in 0..<Self.channels {
+                        let input = ports[Self.internalToPublic[channel]]?[offset + lane] ?? 0
+                        let sample: Float = dspAbsoluteFloat(input) < Self.denormalThreshold ? 0 : input
+                        if !sample.isFinite { nonfiniteTail = Self.taps + lane }
+                        let index = channel * Self.historyStride + cursor
+                        history[index] = sample
+                        history[index + Self.window] = sample
+                    }
                 }
             }
+            // Samples run forward. Select the copy with enough preceding samples for the oldest tap.
+            let first = position < Self.taps - 1 ? position + Self.window : position
+            position = (position + count) % Self.window
             // The validated downmix has only a direct tap. Zero taps still propagate NaNs and infinities.
             let direct = bank == .downmix && nonfiniteTail == 0
             for ear in 0..<Self.ears {
                 let output = ear == 0 ? outputLeft : outputRight
                 let values = Self.convolve(
-                    history: history + position, coefficients: coefficients + ear * Self.channels * Self.taps,
+                    history: history + first, coefficients: coefficients + ear * Self.channels * Self.taps,
                     direct: direct
                 )
-                // The newest frame occupies lane zero. A short final group consumes only its valid lanes.
-                for lane in 0..<count { output[offset + lane] = values[count - 1 - lane] }
+                if count == Frames.scalarCount {
+                    UnsafeMutableRawPointer(output + offset).storeBytes(of: values, as: Frames.self)
+                } else {
+                    for lane in 0..<count { output[offset + lane] = values[lane] }
+                }
             }
             nonfiniteTail = max(0, nonfiniteTail - count)
             offset += count
@@ -106,7 +131,7 @@ struct FIRState {
         for tap in 0..<(direct ? 1 : taps) {
             @inline(__always)
             func product(_ channel: Int) -> Frames {
-                let address = UnsafeRawPointer(history + channel * historyStride + tap)
+                let address = UnsafeRawPointer(history + channel * historyStride - tap)
                 return address.loadUnaligned(as: Frames.self) * coefficients[tap * channels + channel]
             }
             // The reference groups eight taps independently of the number of frames processed together.

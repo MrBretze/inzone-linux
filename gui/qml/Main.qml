@@ -32,6 +32,7 @@ ApplicationWindow {
     readonly property real keyboardInset: Math.max(0, height - usableDialogHeight)
     property int currentPage: 0
     readonly property bool showingAbout: currentPage === 4
+    readonly property bool showingControls: currentPage < 4
     property string selectedProfileId: ""
     property var state: parseState(backend.stateJSON)
     readonly property var profiles: state.profiles || []
@@ -47,7 +48,8 @@ ApplicationWindow {
         {title: "Microphone", icon: "microphone"},
         {title: "Headset", icon: "headset"},
         {title: "App profiles", icon: "apps"},
-        {title: "About", icon: "info"}
+        {title: "About", icon: "info"},
+        {title: "Settings", icon: "settings"}
     ]
     readonly property ControlTheme theme: ControlTheme { dark: window.darkMode; highContrast: window.highContrast }
     palette.window: theme.background
@@ -140,6 +142,34 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+3"; onActivated: currentPage = 2 }
     Shortcut { sequence: "Ctrl+4"; onActivated: currentPage = 3 }
     Shortcut { sequence: "Ctrl+5"; onActivated: currentPage = 4 }
+    Shortcut { sequence: "Ctrl+6"; onActivated: currentPage = 5 }
+    Shortcut { sequence: "Ctrl+,"; onActivated: currentPage = 5 }
+
+    component NavigationButton: Button {
+        required property int pageIndex
+        readonly property var page: window.pages[pageIndex]
+        objectName: "navigation" + pageIndex
+        Layout.fillWidth: true
+        implicitHeight: window.height < 440 ? 36 : 44
+        checkable: true
+        checked: window.currentPage === pageIndex
+        Accessible.name: page.title
+        ToolTip.text: page.title
+        ToolTip.visible: window.compactNavigation && hovered
+        onClicked: window.currentPage = pageIndex
+        contentItem: RowLayout {
+            spacing: 12
+            LineIcon { kind: page.icon; strokeColor: parent.parent.checked ? theme.accentText : theme.secondaryText; Layout.leftMargin: 9 }
+            Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: page.title; color: theme.text; font.pixelSize: 14; font.weight: window.currentPage === pageIndex ? Font.DemiBold : Font.Normal; Layout.fillWidth: true }
+        }
+        background: Rectangle {
+            radius: 8
+            color: parent.checked ? theme.accentSurface : parent.hovered ? theme.hover : "transparent"
+            border.width: parent.visualFocus ? 2 : 0
+            border.color: theme.focus
+            Rectangle { visible: window.currentPage === pageIndex; width: 3; height: 18; radius: 2; color: theme.accentText; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
+        }
+    }
 
     RowLayout {
         objectName: "guiRoot"
@@ -168,39 +198,14 @@ ApplicationWindow {
                     Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: "INZONE"; color: theme.text; font.pixelSize: 22; font.weight: Font.DemiBold; font.letterSpacing: 1.5 }
                 }
                 Repeater {
-                    model: window.pages
-                    delegate: Button {
+                    model: window.pages.length - 1
+                    delegate: NavigationButton {
                         required property int index
-                        required property var modelData
-                        objectName: "navigation" + index
-                        Layout.fillWidth: true
-                        implicitHeight: 44
-                        checkable: true
-                        checked: window.currentPage === index
-                        Accessible.name: modelData.title
-                        ToolTip.text: modelData.title
-                        ToolTip.visible: window.compactNavigation && hovered
-                        onClicked: window.currentPage = index
-                        contentItem: RowLayout {
-                            spacing: 12
-                            LineIcon { kind: modelData.icon; strokeColor: parent.parent.checked ? theme.accentText : theme.secondaryText; Layout.leftMargin: 9 }
-                            Text { textFormat: Text.PlainText; visible: !window.compactNavigation; text: modelData.title; color: theme.text; font.pixelSize: 14; font.weight: window.currentPage === index ? Font.DemiBold : Font.Normal; Layout.fillWidth: true }
-                        }
-                        background: Rectangle {
-                            radius: 8
-                            color: parent.checked ? theme.accentSurface : parent.hovered ? theme.hover : "transparent"
-                            border.width: parent.visualFocus ? 2 : 0
-                            border.color: theme.focus
-                            Rectangle { visible: window.currentPage === index; width: 3; height: 18; radius: 2; color: theme.accentText; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
-                        }
+                        pageIndex: index
                     }
                 }
                 Item { Layout.fillHeight: true }
-                ActionButton {
-                    objectName: "setupButton"; theme: window.theme; text: "Set up headset"; iconKind: "folder"
-                    iconOnly: window.compactNavigation; subtle: true; Layout.fillWidth: true
-                    onClicked: setupDialog.open()
-                }
+                NavigationButton { pageIndex: window.pages.length - 1 }
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.border }
                 RowLayout {
                     Layout.leftMargin: window.compactNavigation ? 23 : 12
@@ -238,14 +243,14 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             implicitHeight: connectionLabel.implicitHeight + 32
                             objectName: "connectionWarning"
-                            visible: !backend.connected && !window.showingAbout
+                            visible: !backend.connected && window.showingControls
                             radius: 6; color: theme.errorSurface; border.color: theme.border
                             Text { textFormat: Text.PlainText; id: connectionLabel; anchors.fill: parent; anchors.margins: 16; text: "The INZONE service is unavailable. Start the user service, then select Refresh."; color: theme.danger; font.pixelSize: 13; wrapMode: Text.WordWrap }
                         }
                         Rectangle {
                             Layout.fillWidth: true
                             implicitHeight: messageLayout.implicitHeight + 24
-                            visible: !window.showingAbout && (backend.errorMessage.length > 0 || backend.notice.length > 0)
+                            visible: window.showingControls && (backend.errorMessage.length > 0 || backend.notice.length > 0)
                             radius: 6; color: backend.errorMessage.length ? theme.errorSurface : theme.accentSurface; border.color: theme.border
                             RowLayout {
                                 id: messageLayout
@@ -254,7 +259,7 @@ ApplicationWindow {
                                 ActionButton { theme: window.theme; text: "Dismiss"; subtle: true; onClicked: backend.dismissMessage() }
                             }
                         }
-                        HeadsetSummary { app: window; visible: !window.showingAbout; Layout.fillWidth: true }
+                        HeadsetSummary { app: window; visible: window.showingControls; Layout.fillWidth: true }
                         Text { textFormat: Text.PlainText; text: window.state.device_error || ""; visible: text.length > 0 && currentPage < 3; Layout.fillWidth: true; color: theme.secondaryText; font.pixelSize: 12; wrapMode: Text.WordWrap }
                         Text { textFormat: Text.PlainText; text: window.state.audio_error || ""; visible: text.length > 0 && currentPage < 2; Layout.fillWidth: true; color: theme.danger; font.pixelSize: 12; wrapMode: Text.WordWrap }
                         Text { textFormat: Text.PlainText; text: window.state.profile_error || ""; visible: text.length > 0 && currentPage < 2; Layout.fillWidth: true; color: theme.danger; font.pixelSize: 12; wrapMode: Text.WordWrap }
@@ -263,6 +268,12 @@ ApplicationWindow {
                         HeadsetPage { app: window; Layout.fillWidth: true; visible: currentPage === 2 }
                         ApplicationsPage { app: window; Layout.fillWidth: true; visible: currentPage === 3 }
                         AboutPage { app: window; Layout.fillWidth: true; visible: window.showingAbout }
+                        SettingsPage {
+                            app: window
+                            Layout.fillWidth: true
+                            visible: window.currentPage === 5
+                            onSetupRequested: setupDialog.open()
+                        }
                         Item { Layout.preferredHeight: 16 + window.keyboardInset }
                     }
                 }
@@ -294,28 +305,15 @@ ApplicationWindow {
                         Layout.fillWidth: true
                     }
                     ActionButton {
-                        id: appearanceButton
-                        objectName: "appearanceButton"
-                        theme: window.theme; text: "Appearance"; iconKind: "appearance"; subtle: true
-                        iconOnly: window.compactNavigation
-                        onClicked: appearanceMenu.open()
-                        AppearanceMenu {
-                            id: appearanceMenu
-                            app: window; backdrop: workspaceScene
-                            x: appearanceButton.width - width
-                            y: appearanceButton.height + 5
-                        }
-                    }
-                    ActionButton {
                         objectName: "refreshButton"
                         theme: window.theme; text: "Refresh"; iconKind: "refresh"
                         iconOnly: window.compactNavigation
-                        visible: !window.showingAbout; enabled: !backend.busy; onClicked: backend.refresh()
+                        visible: window.showingControls; enabled: !backend.busy; onClicked: backend.refresh()
                         ToolTip.text: "Refresh status (Ctrl+R)"
                     }
                 }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.border }
-                ProgressBar { anchors.bottom: parent.bottom; width: parent.width; height: 3; indeterminate: true; visible: backend.busy && !window.showingAbout }
+                ProgressBar { anchors.bottom: parent.bottom; width: parent.width; height: 3; indeterminate: true; visible: backend.busy && window.showingControls }
             }
         }
     }

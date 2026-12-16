@@ -84,7 +84,16 @@ final class NativeDSPTests: XCTestCase {
             latency.initialize(to: 0)
             defer { latency.deinitialize(count: 1); latency.deallocate() }
             if test.index == 0 { connect(handle, 5, latency) }
-            let input = Array(source.prefix(test.channels))
+            var input = Array(source.prefix(test.channels))
+            if test.index == 4 || test.index == 5 {
+                // Exercise sanitization and delay-line recovery on both sides of short callback boundaries.
+                for boundary in [32, 48, 64, 128, 256] {
+                    input[0][boundary - 1] = .nan
+                    input[0][boundary] = .infinity
+                    input[0][boundary + 1] = -.infinity
+                    input[0][boundary + 2] = Float(bitPattern: 1)
+                }
+            }
             let expected = try render(descriptor: descriptor, handle: handle, source: input,
                                       blocks: [48000], inPlace: false)
             let context = "descriptor \(test.index), controls \(test.controls)"
@@ -99,10 +108,16 @@ final class NativeDSPTests: XCTestCase {
             if test.index == 2 {
                 XCTAssertLessThan(expected[0].suffix(4800).map(abs).max() ?? .infinity, 0.14, context)
             }
-            for inPlace in [false, true] {
-                let observed = try render(descriptor: descriptor, handle: handle, source: input,
-                                          blocks: [1, 3, 7, 8, 127, 256, 513], inPlace: inPlace)
-                assertExactSamples(observed, expected, context: "\(context), in-place \(inPlace)")
+            var schedules = [[1, 3, 7, 8, 127, 256, 513]]
+            if test.index == 4 || test.index == 5 {
+                schedules += [[32], [48], [64], [31, 33, 47, 49, 63, 65]]
+            }
+            for blocks in schedules {
+                for inPlace in [false, true] {
+                    let observed = try render(descriptor: descriptor, handle: handle, source: input,
+                                              blocks: blocks, inPlace: inPlace)
+                    assertExactSamples(observed, expected, context: "\(context), blocks \(blocks), in-place \(inPlace)")
+                }
             }
             if test.index == 0 {
                 XCTAssertEqual(latency.pointee, 32, context)
@@ -178,6 +193,12 @@ final class NativeDSPTests: XCTestCase {
 
         let contents = try String(contentsOf: log, encoding: .utf8)
         XCTAssertTrue(contents.contains("event=instantiate plugin=4"))
+        #if arch(x86_64)
+        let expectedAVX2 = inzone_dsp_supports_avx2() ? 1 : 0
+        #else
+        let expectedAVX2 = 0
+        #endif
+        XCTAssertTrue(contents.contains("inzone-dsp simd_avx2=\(expectedAVX2)"), "Unexpected SIMD dispatch.")
         XCTAssertTrue(contents.contains("run_calls=1"))
         XCTAssertTrue(contents.contains("processed_frames=1"))
         XCTAssertTrue(contents.contains("invalid_controls=1"))

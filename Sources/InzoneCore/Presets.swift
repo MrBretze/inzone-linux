@@ -42,9 +42,10 @@ public struct SonyPresets {
     private static let compressionEnums = ["OFF", "LOW", "HIGH"]
     public static let maximumWindowsCollectionSize = 16 * 1024 * 1024
     private static let templateProfileField = "x-inzone-linux-template-profile"
+    private static let playbackFramesField = "x-inzone-linux-playback-frames"
     private static let recognizedFields = [
         "ProfileID", "ProfileName", "EQPreset", "EQAxis", "Surround",
-        "DynamicRangeCompression", templateProfileField,
+        "DynamicRangeCompression", templateProfileField, playbackFramesField,
     ] + fields.map { "EQGain_" + $0 }
     private let paths: InzonePaths
 
@@ -250,6 +251,9 @@ public struct SonyPresets {
             values["dynamicrangecompression"] ?? "OFF", names: Self.compressionEnums
         )
         options["drc"] = Self.compressionEnums.firstIndex(of: compression)!
+        if let frames = values[Self.playbackFramesField] {
+            options["playback_frames"] = frames
+        }
         guard let surround = Self.strictBoolean(values["surround"] ?? false) else {
             throw InzoneError.message("Surround must be a boolean.")
         }
@@ -306,6 +310,9 @@ public struct SonyPresets {
         Self.setCaseInsensitive(
             Self.templateProfileField, value: profile.templateProfile, in: &preserved
         )
+        if original.playbackFrames != profile.options.playbackFrames {
+            Self.setCaseInsensitive(Self.playbackFramesField, value: profile.options.playbackFrames, in: &preserved)
+        }
         if decoded.surround != (profile.templateProfile == "surround") {
             Self.setCaseInsensitive("Surround", value: canonical["Surround"]!, in: &preserved)
         }
@@ -356,6 +363,9 @@ public struct SonyPresets {
             "DynamicRangeCompression": Self.compressionEnums[options.drc],
             Self.templateProfileField: templateProfile,
         ]
+        if options.playbackFrames != ProfileOptions.defaultPlaybackFrames {
+            item[Self.playbackFramesField] = options.playbackFrames
+        }
         for (field, gain) in zip(Self.fields, options.equalizer) {
             item["EQGain_" + field] = Int(gain)
         }
@@ -366,6 +376,7 @@ public struct SonyPresets {
         for name in Self.names {
             var candidate = try SettingsStore(paths: paths).updated(ProfileOptions(), with: preset(name))
             candidate.drc = options.drc
+            candidate.playbackFrames = options.playbackFrames
             if candidate == options { return name.uppercased() }
         }
         return nil

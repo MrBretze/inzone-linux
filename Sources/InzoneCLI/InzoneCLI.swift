@@ -50,7 +50,8 @@ struct InzoneCommand {
     --run-filter-chain                  Start the INZONE PipeWire filter service
 
     DSP keys: drc (0..2), output_alc, mic_agc, hrtf, eq, eq_enable,
-              sound_mode, base_eq. Boolean values use JSON true or false.
+              sound_mode, base_eq, playback_frames. Boolean values use JSON true or false.
+    Game playback frames at 48 kHz: \(ProfileOptions.playbackFrameChoices) (default \(ProfileOptions.defaultPlaybackFrames)).
     EQ: ten integer gains from -12 to 12 dB, ordered from 31.5 Hz to 16 kHz.
     """
 

@@ -645,10 +645,11 @@ public final class ProfileController: Sendable {
     private func verifyConnectedProfile(_ name: String) throws {
         let profile = name == "restore" ? nil : try SettingsStore(paths: paths).resolvedProfile(name)
         let template = profile?.templateProfile ?? "restore"
-        let expected = [
+        let chatFrames = [
             "fps": 128, "music": 512, "voice": 256,
             "balanced": 256, "restore": 256, "surround": 256,
         ][template]!
+        let gameFrames = profile.map { $0.isVoice ? chatFrames : $0.options.playbackFrames } ?? chatFrames
         let surroundFamily = Set([
             GraphRenderer.surroundStereoSink,
             GraphRenderer.surroundFivePointOneSink,
@@ -662,14 +663,18 @@ public final class ProfileController: Sendable {
         var outputs: [Node] = []
         var available = false
         var lastDiagnostic = "no PipeWire snapshot was received"
-        logger.log("profile verification started: profile=\(name); template=\(template); expected_latency=\(expected)/48000")
+        logger.log(
+            "profile verification started: profile=\(name); template=\(template); "
+                + "game_latency=\(gameFrames)/48000; chat_latency=\(chatFrames)/48000"
+        )
         for attempt in 1...40 {
             let current = try snapshot()
             let nodes = current.nodes
             outputs = nodes.filter { $0.name == Self.game || $0.name == Self.chat }
             let names = Set(nodes.map(\.name))
             let correctLatency = outputs.count == 2
-                && outputs.allSatisfy { $0.latency == "\(expected)/48000" }
+                && outputs.contains { $0.name == Self.game && $0.latency == "\(gameFrames)/48000" }
+                && outputs.contains { $0.name == Self.chat && $0.latency == "\(chatFrames)/48000" }
             let expectsDownmix = profile != nil && profile?.isVoice != true && profile?.isSurround != true
             let familyAvailable: Bool
             if profile?.isSurround == true {
@@ -734,7 +739,8 @@ public final class ProfileController: Sendable {
             // Silence starts the filters without producing an audible verification signal.
             _ = try runner.run([
                 "pw-cat", "-p", "--raw", "--format", "f32", "--rate", "48000",
-                "--channels", "2", "--latency", "256", "--target", selectedTarget, "-",
+                "--channels", "2", "--latency", String(usesVirtualOutput ? gameFrames : chatFrames),
+                "--target", selectedTarget, "-",
             ], input: Data(count: 4096 * 8), timeout: 8)
         }
 
