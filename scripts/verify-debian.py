@@ -52,6 +52,7 @@ REQUIRED_FILES = (
     "usr/share/inzone-linux/setup/configs/balanced.conf",
     "usr/share/inzone-linux/setup/configs/filter-chain.conf",
     "usr/share/inzone-linux/setup/configs/systemd/inzone-profile-auto.service",
+    "usr/share/inzone-linux/setup/configs/systemd/inzone-filter-chain.service",
     "usr/share/inzone-linux/setup/evidence/installer.json",
     "usr/share/inzone-linux/setup/native/inzone_dsp.so",
     "usr/share/doc/inzone-linux/copyright",
@@ -162,6 +163,10 @@ def check_files(root: Path) -> None:
     automatic = field_lines(root / "usr/lib/systemd/user/inzone-profile-auto.service")
     require(automatic.get("ExecStart") in {'"/usr/bin/inzone-profile" --auto-watch', "/usr/bin/inzone-profile --auto-watch"},
             "Automatic profile service does not use the packaged CLI")
+    filter_unit = field_lines(root / "usr/lib/systemd/user/inzone-filter-chain.service")
+    require(filter_unit.get("ExecStart") == '"/usr/bin/inzone-profile" --run-filter-chain',
+            "INZONE filter service does not use the packaged launcher")
+    require("CPUAffinity" not in filter_unit, "The filter launcher must not restrict the whole process")
     desktop = field_lines(root / "usr/share/applications/dev.zeroday0619.desktop")
     require(desktop.get("Exec") == "inzone-gui", "Unexpected desktop executable")
     require(desktop.get("StartupWMClass") == "dev.zeroday0619", "Unexpected desktop application identity")

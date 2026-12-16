@@ -77,6 +77,11 @@ Enable or disable automatic switching through the user service.
 Run the process association watcher in the foreground. The user service uses
 this command for background automatic switching.
 .TP
+.B --run-filter-chain
+Start the INZONE PipeWire filter client. On Intel hybrid CPUs with separate
+core and atom PMUs, restrict its audio data loop to allowed online performance
+CPUs. Otherwise keep the inherited CPU affinity.
+.TP
 .B --debug
 Enable command and DSP verification logging. This flag can accompany another
 command.

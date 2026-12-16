@@ -243,16 +243,17 @@ public struct Installer {
             // Install the validated snapshot so the source cannot change between validation and publication.
             if options.installExecutable {
                 try write(binaryFile.data, to: executable, permissions: 0o755)
-                try copy(repository.appendingPathComponent("configs/systemd/inzone-profile-auto.service"), to: unit)
-            } else {
-                let template = try String(
-                    contentsOf: repository.appendingPathComponent("configs/systemd/inzone-profile-auto.service"),
-                    encoding: .utf8
-                )
-                let content = try Self.packagedAutomationUnit(template, executable: binary)
-                try write(Data(content.utf8), to: unit, permissions: 0o644)
             }
-            try copy(repository.appendingPathComponent("configs/systemd/inzone-filter-chain.service"), to: filterUnit)
+            for (destination, command) in [(unit, "--auto-watch"), (filterUnit, "--run-filter-chain")] {
+                let source = repository.appendingPathComponent("configs/systemd/\(destination.lastPathComponent)")
+                if options.installExecutable {
+                    try copy(source, to: destination)
+                } else {
+                    let template = try String(contentsOf: source, encoding: .utf8)
+                    let content = try Self.packagedServiceUnit(template, executable: binary, command: command)
+                    try write(Data(content.utf8), to: destination, permissions: 0o644)
+                }
+            }
             try enableFilterService(filterEnableLink, unit: filterUnit)
             if manager.fileExists(atPath: paths.legacyDSPProfile.path) {
                 // The legacy daemon fragment must not load a second copy of the managed filter nodes.
@@ -302,7 +303,7 @@ public struct Installer {
         }
     }
 
-    static func packagedAutomationUnit(_ template: String, executable: URL) throws -> String {
+    static func packagedServiceUnit(_ template: String, executable: URL, command: String) throws -> String {
         let path = executable.path
         guard path.hasPrefix("/"), !path.contains("\n"), !path.contains("\r"), !path.contains("\0") else {
             throw InzoneError.message("The packaged executable requires an absolute path without control characters.")
@@ -313,10 +314,10 @@ public struct Installer {
         var lines = template.components(separatedBy: .newlines)
         let commands = lines.indices.filter { lines[$0].hasPrefix("ExecStart=") }
         guard commands.count == 1, let index = commands.first else {
-            throw InzoneError.message("The automation service must contain exactly one ExecStart command.")
+            throw InzoneError.message("The user service must contain exactly one ExecStart command.")
         }
         // The colon prefix preserves literal dollar signs in installation paths.
-        lines[index] = "ExecStart=:\"\(escaped)\" --auto-watch"
+        lines[index] = "ExecStart=:\"\(escaped)\" \(command)"
         return lines.joined(separator: "\n")
     }
 

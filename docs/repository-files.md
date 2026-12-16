@@ -114,6 +114,14 @@ Existing managed files are backed up under
 from `~/.config/inzone-h9-ii/`. User setup enables it through
 `~/.config/systemd/user/default.target.wants/`.
 
+On each start, `inzone-profile --run-filter-chain` reads the Intel hybrid
+`cpu_core` and `cpu_atom` PMU lists. If both are present and disjoint, the
+launcher passes the online performance CPUs allowed by the service to
+PipeWire as `thread.affinity`. Only the INZONE audio data loop uses that mask.
+The main thread, real-time helper and desktop audio services retain their
+normal CPU placement. Other vendors, non-hybrid Intel CPUs, missing topology
+and empty intersections use the default PipeWire arguments.
+
 Profile changes restart this service and WirePlumber while PipeWire and
 pipewire-pulse remain running. The controller parks playback streams from INZONE
 outputs on a temporary null sink, restores their selected or explicit original
