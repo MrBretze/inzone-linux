@@ -55,7 +55,7 @@ Qt Wayland runtime. Both conditions cause startup to fail.
 The window requests compositor blur through the Wayland background effect
 protocol. Earlier Plasma releases expose the KWin blur protocol. When the
 compositor supplies neither effect, the desktop remains visible through the
-navigation and workspace tint. **Appearance → Reduce transparency** makes both
+navigation and workspace tint. **Settings → Appearance → Reduce transparency** makes both
 surfaces opaque. [Wayland background effect](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/staging/ext-background-effect/ext-background-effect-v1.xml) · [KWin blur](https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/blur.xml)
 
 - A Wayland session selects the native Qt `wayland` platform. There is no implicit

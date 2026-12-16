@@ -47,9 +47,11 @@ struct InzoneCommand {
     --auto-remove APP                   Remove a rule
     --auto-enable, --auto-disable       Enable or disable the user service
     --auto-watch                        Run the process association watcher
+    --run-filter-chain                  Start the INZONE PipeWire filter service
 
     DSP keys: drc (0..2), output_alc, mic_agc, hrtf, eq, eq_enable,
-              sound_mode, base_eq. Boolean values use JSON true or false.
+              sound_mode, base_eq, playback_frames. Boolean values use JSON true or false.
+    Game playback frames at 48 kHz: \(ProfileOptions.playbackFrameChoices) (default \(ProfileOptions.defaultPlaybackFrames)).
     EQ: ten integer gains from -12 to 12 dB, ordered from 31.5 Hz to 16 kHz.
     """
 
@@ -81,6 +83,10 @@ struct InzoneCommand {
         arguments.removeAll { $0 == "--debug" }
         let command = arguments.first ?? "--tui"
         let paths = InzonePaths()
+        if command == "--run-filter-chain" {
+            try count(arguments, [1], usage: command)
+            try FilterChainLauncher.run(paths: paths)
+        }
         let debugEnabled = debugFlagCount == 1 || ProcessInfo.processInfo.environment["INZONE_DEBUG"] == "1"
         let logger: any DiagnosticLogging = debugEnabled
             ? try DiagnosticLogger(

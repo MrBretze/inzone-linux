@@ -37,11 +37,15 @@ Canvas {
         } else if (kind === "refresh") {
             context.arc(12, 12, 8, -0.70, 4.85);
             context.moveTo(13, 4); context.lineTo(17, 4); context.lineTo(16, 8);
-        } else if (kind === "appearance") {
-            context.arc(12, 12, 8.5, 0, Math.PI * 2);
-            context.stroke(); context.beginPath();
-            context.arc(12, 12, 8.5, -Math.PI / 2, Math.PI / 2);
-            context.closePath(); context.fillStyle = strokeColor; context.fill();
+        } else if (kind === "settings") {
+            context.translate(12, 12);
+            for (var tooth = 0; tooth < 8; ++tooth) {
+                context.lineTo(-2.5, -7.2); context.lineTo(-1.7, -9.5);
+                context.lineTo(1.7, -9.5); context.lineTo(2.5, -7.2);
+                context.rotate(Math.PI / 4);
+            }
+            context.closePath();
+            context.moveTo(3, 0); context.arc(0, 0, 3, 0, Math.PI * 2);
         } else if (kind === "check") {
             context.moveTo(4, 12); context.lineTo(9, 17); context.lineTo(20, 6);
         } else if (kind === "info") {

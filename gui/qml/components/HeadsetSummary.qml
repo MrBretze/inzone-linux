@@ -2,28 +2,20 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-Pane {
+Surface {
     id: summary
     required property var app
+    theme: app.theme
     objectName: "headsetSummary"
     readonly property var device: app.device
     readonly property var battery: device.battery ? device.battery.percent : null
     readonly property bool hasBattery: device.connected === true && Number.isInteger(battery) && battery >= 0 && battery <= 100
     padding: app.compactNavigation ? 14 : 20
-    background: Rectangle {
-        radius: 12
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: summary.app.theme.accentSurface }
-            GradientStop { position: 1; color: summary.app.theme.surface }
-        }
-        border.color: summary.app.theme.border
-    }
     contentItem: RowLayout {
         spacing: summary.app.compactNavigation ? 12 : 18
         Rectangle {
             implicitWidth: summary.app.compactNavigation ? 44 : 54; implicitHeight: implicitWidth
-            radius: 12; color: summary.app.theme.surface; border.color: summary.app.theme.border
+            radius: 12; color: summary.app.theme.accentSurface
             LineIcon { anchors.centerIn: parent; width: parent.width * 0.60; height: width; kind: "headset"; strokeColor: summary.app.theme.accentText }
         }
         ColumnLayout {

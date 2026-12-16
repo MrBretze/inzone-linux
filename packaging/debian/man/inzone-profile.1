@@ -48,8 +48,11 @@ Change and apply a DSP option. Supported keys include
 .BR eq ,
 .BR eq_enable ,
 .BR sound_mode ,
+.BR base_eq ,
 and
-.BR base_eq .
+.BR playback_frames .
+Game playback accepts 32, 64, 128, 256 or 512 frames at 48 kHz.
+The default is 64 frames.
 Boolean options use JSON
 .B true
 or
@@ -76,6 +79,11 @@ Enable or disable automatic switching through the user service.
 .B --auto-watch
 Run the process association watcher in the foreground. The user service uses
 this command for background automatic switching.
+.TP
+.B --run-filter-chain
+Start the INZONE PipeWire filter client. On Intel hybrid CPUs with separate
+core and atom PMUs, restrict its audio data loop to allowed online performance
+CPUs. Otherwise keep the inherited CPU affinity.
 .TP
 .B --debug
 Enable command and DSP verification logging. This flag can accompany another

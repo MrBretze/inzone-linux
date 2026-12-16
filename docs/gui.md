@@ -83,7 +83,7 @@ sd-bus library.
 
 ## Initialize from an INZONE Hub installer
 
-Open **Set up headset** and select **Set up** with the installer field empty.
+Open **Settings → Set up headset** and select **Set up** with the installer field empty.
 The GUI runs `inzone-tools setup --auto`. It checks the setup cache and the
 desktop Downloads folder for supported EXEs, including renamed files. If
 several versions match, it uses the newest catalog entry available locally.
@@ -112,6 +112,9 @@ sound profile when ready to activate the configuration.
 - Select a profile to preview its options. **Apply profile** activates it.
 - Equalizer sliders edit a draft. **Apply equalizer** sends all ten gains in one
   request. Failed applies retain the draft, and background refreshes preserve it.
+- **Sound → Sound processing → Game playback frames** sets the block size for
+  Game profiles. The default is 64 frames. Selecting a value applies the
+  profile immediately and can briefly interrupt audio. See [Game playback](low-latency/README.md).
 - DSP switches and device controls apply their labeled setting when activated.
   The service validates values and verifies device writes through readback.
 - Microphone controls distinguish software automatic gain, host input volume,
@@ -123,8 +126,8 @@ sound profile when ready to activate the configuration.
 - Unavailable device fields stay disabled. Errors remain visible until dismissed
   or superseded by another operation. Firmware versions are read-only.
 
-`Ctrl+1` through `Ctrl+5` select Sound, Microphone, Headset, App profiles, and
-About, respectively. `Ctrl+R` refreshes status.
+`Ctrl+1` through `Ctrl+6` select Sound, Microphone, Headset, App profiles, About,
+and Settings, respectively. `Ctrl+,` also opens Settings. `Ctrl+R` refreshes status.
 Status refreshes every five seconds when no D-Bus request is pending. Changes
 made by the CLI or automatic profile watcher appear in the next refresh.
 
@@ -156,12 +159,12 @@ On native Wayland, the navigation rail and space around the control cards
 show a tinted view of the desktop behind the window. Compositors can blur
 that background through the Wayland background effect protocol or the older
 KWin blur protocol. With compositor blur disabled or unavailable, the desktop
-still shows through the tint. The fixed toolbar and Appearance menu also soften
+still shows through the tint. The fixed toolbar also softens
 scrolling application content with blur and grain. Audio controls and dialogs
 use solid surfaces. The equalizer fills each band from zero to the selected gain.
 [Microsoft Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic) · [Apple HIG materials](https://developer.apple.com/design/human-interface-guidelines/materials)
 
-**Appearance** follows the system theme by default. Light, Dark and Reduce
+**Settings → Appearance** follows the system theme by default. Light, Dark and Reduce
 transparency apply to the current window. Reduce transparency makes the whole
 window opaque and turns off blur. The Qt Quick software renderer uses solid
 surfaces. High contrast also selects solid surfaces and the system palette. Keyboard focus scrolls clear of the toolbar.

@@ -979,6 +979,9 @@ final class InstallationTests: XCTestCase {
                 try Data(contentsOf: filterEnableLink),
                 try Data(contentsOf: root.appendingPathComponent("configs/systemd/inzone-filter-chain.service"))
             )
+            let filter = try String(contentsOf: filterEnableLink, encoding: .utf8)
+            XCTAssertTrue(filter.contains("ExecStart=\"%h/.local/bin/inzone-profile\" --run-filter-chain"), filter)
+            XCTAssertFalse(filter.contains("CPUAffinity="), filter)
             let active = try profileConfiguration(fixture.home.appendingPathComponent(
                 ".config/wireplumber/wireplumber.conf.d/51-inzone-h9-ii.conf"
             ))

@@ -9,13 +9,21 @@ struct FIRState {
     private static let taps = 512
     private static let ears = 2
     private static let coefficientCount = channels * taps * ears
-    private static let historyCount = channels * taps
+    // The FIR reduction order is FC, FL, FR, SL, SR, RL, RR, LFE.
+    private static var internalToPublic: InlineArray<8, Int> { [2, 0, 1, 6, 7, 4, 5, 3] }
+    // On AVX2 the two eight-frame halves share coefficient broadcasts without changing the tap order.
+    private typealias Frames = SIMD16<Float>
+    // One extra group keeps the window aligned to 16 frames. Its mirror makes tap loads contiguous across wraps.
+    private static var window: Int { taps + Frames.scalarCount }
+    private static var historyStride: Int { 2 * window }
+    private static var historyCount: Int { channels * historyStride }
     private static let denormalThreshold = Float(bitPattern: 0x2f80_0000)
 
     private var bank: FIRBank = .standard
     private var coefficients: UnsafeMutablePointer<Float>?
     private var history: UnsafeMutablePointer<Float>?
     private var position = 0
+    private var nonfiniteTail = 0
 
     mutating func initialize(bank: FIRBank) -> Bool {
         release()
@@ -41,6 +49,7 @@ struct FIRState {
         coefficients = nil
         history = nil
         position = 0
+        nonfiniteTail = 0
     }
 
     @_noLocks
@@ -48,71 +57,100 @@ struct FIRState {
         guard let history else { return }
         for index in 0..<Self.historyCount { history[index] = 0 }
         position = 0
+        nonfiniteTail = 0
     }
 
     @_noLocks
-    mutating func process(inputs: InlineArray<8, Float>) -> (left: Float, right: Float) {
-        guard let coefficients, let history else { return (0, 0) }
-        var samples = inputs
-        for index in 0..<Self.channels {
-            let sample = samples[index]
-            if dspAbsoluteFloat(sample) < Self.denormalThreshold {
-                samples[index] = 0
-            }
-        }
-
-        position = (position + Self.taps - 1) & (Self.taps - 1)
-        // Sony's internal channel order is FC, FL, FR, SL, SR, RL, RR, LFE.
-        history[0 * Self.taps + position] = samples[2]
-        history[1 * Self.taps + position] = samples[0]
-        history[2 * Self.taps + position] = samples[1]
-        history[3 * Self.taps + position] = samples[6]
-        history[4 * Self.taps + position] = samples[7]
-        history[5 * Self.taps + position] = samples[4]
-        history[6 * Self.taps + position] = samples[5]
-        history[7 * Self.taps + position] = samples[3]
-
-        var outputs: InlineArray<2, Float> = .init(repeating: 0)
-        for ear in 0..<Self.ears {
-            var accumulator: Float = 0
-            for base in stride(from: 0, to: Self.taps, by: 8) {
-                let laneZero = products(
-                    tap: base, ear: ear, coefficients: coefficients, history: history
-                )
-                let first = (laneZero[0] + laneZero[1]) + (laneZero[2] + laneZero[3])
-                let second = (laneZero[4] + laneZero[5]) + (laneZero[6] + laneZero[7])
-                accumulator = (first + second) + accumulator
-
-                for lane in 1..<8 {
-                    let values = products(
-                        tap: base + lane, ear: ear, coefficients: coefficients, history: history
-                    )
-                    accumulator += values[7]
-                    accumulator += values[6]
-                    accumulator += lane == 2 || lane == 7
-                        ? values[5] + values[4] : values[4] + values[5]
-                    let firstPair = values[0] + values[1]
-                    let secondPair = values[2] + values[3]
-                    accumulator += lane == 1 || lane == 3 || lane == 6
-                        ? firstPair + secondPair : secondPair + firstPair
+    mutating func process(
+        ports: borrowing InlineArray<11, UnsafeMutablePointer<Float>?>, frames: Int,
+        outputLeft: UnsafeMutablePointer<Float>, outputRight: UnsafeMutablePointer<Float>
+    ) {
+        guard let coefficients, let history else { return }
+        var offset = 0
+        while offset < frames {
+            let count = min(Frames.scalarCount, frames - offset)
+            // Capture every channel before writing either output because LADSPA buffers may alias.
+            if count == Frames.scalarCount && position + count <= Self.window {
+                for channel in 0..<Self.channels {
+                    let input = ports[Self.internalToPublic[channel]].map {
+                        UnsafeRawPointer($0 + offset).loadUnaligned(as: Frames.self)
+                    } ?? .zero
+                    // Mask the sign only for comparisons, preserving NaN payloads and the exact cutoff.
+                    let bits = unsafeBitCast(input, to: SIMD16<UInt32>.self)
+                    let magnitude = unsafeBitCast(bits & 0x7fff_ffff, to: Frames.self)
+                    let samples = input.replacing(with: Frames.zero, where: magnitude .< Self.denormalThreshold)
+                    if bank == .downmix && !all(magnitude .< Float.infinity) {
+                        // Conservatively keep all taps until even the last lane has left the history.
+                        nonfiniteTail = Self.taps + count - 1
+                    }
+                    let start = history + channel * Self.historyStride + position
+                    UnsafeMutableRawPointer(start).storeBytes(of: samples, as: Frames.self)
+                    UnsafeMutableRawPointer(start + Self.window).storeBytes(of: samples, as: Frames.self)
+                }
+            } else {
+                for lane in 0..<count {
+                    let cursor = (position + lane) % Self.window
+                    for channel in 0..<Self.channels {
+                        let input = ports[Self.internalToPublic[channel]]?[offset + lane] ?? 0
+                        let sample: Float = dspAbsoluteFloat(input) < Self.denormalThreshold ? 0 : input
+                        if !sample.isFinite { nonfiniteTail = Self.taps + lane }
+                        let index = channel * Self.historyStride + cursor
+                        history[index] = sample
+                        history[index + Self.window] = sample
+                    }
                 }
             }
-            outputs[ear] = accumulator
+            // Samples run forward. Select the copy with enough preceding samples for the oldest tap.
+            let first = position < Self.taps - 1 ? position + Self.window : position
+            position = (position + count) % Self.window
+            // The validated downmix has only a direct tap. Zero taps still propagate NaNs and infinities.
+            let direct = bank == .downmix && nonfiniteTail == 0
+            for ear in 0..<Self.ears {
+                let output = ear == 0 ? outputLeft : outputRight
+                let values = Self.convolve(
+                    history: history + first, coefficients: coefficients + ear * Self.channels * Self.taps,
+                    direct: direct
+                )
+                if count == Frames.scalarCount {
+                    UnsafeMutableRawPointer(output + offset).storeBytes(of: values, as: Frames.self)
+                } else {
+                    for lane in 0..<count { output[offset + lane] = values[lane] }
+                }
+            }
+            nonfiniteTail = max(0, nonfiniteTail - count)
+            offset += count
         }
-        return (outputs[0], outputs[1])
     }
 
-    @inline(__always) @_noLocks
-    private func products(
-        tap: Int, ear: Int, coefficients: UnsafeMutablePointer<Float>, history: UnsafeMutablePointer<Float>
-    ) -> InlineArray<8, Float> {
-        let historyIndex = (position + tap) & (Self.taps - 1)
-        var result: InlineArray<8, Float> = .init(repeating: 0)
-        for channel in 0..<Self.channels {
-            result[channel] = history[channel * Self.taps + historyIndex]
-                * coefficients[(ear * Self.channels + channel) * Self.taps + tap]
+    @_noLocks
+    private static func convolve(
+        history: UnsafePointer<Float>, coefficients: UnsafePointer<Float>, direct: Bool
+    ) -> Frames {
+        // Parallelize independent frames while preserving the original reduction order within each ear.
+        var accumulator = Frames.zero
+        for tap in 0..<(direct ? 1 : taps) {
+            @inline(__always)
+            func product(_ channel: Int) -> Frames {
+                let address = UnsafeRawPointer(history + channel * historyStride - tap)
+                return address.loadUnaligned(as: Frames.self) * coefficients[tap * channels + channel]
+            }
+            // The reference groups eight taps independently of the number of frames processed together.
+            let lane = tap & 7
+            let first = product(0) + product(1)
+            let second = product(2) + product(3)
+            if lane == 0 {
+                let last = (product(4) + product(5)) + (product(6) + product(7))
+                accumulator = ((first + second) + last) + accumulator
+            } else {
+                accumulator += product(7)
+                accumulator += product(6)
+                accumulator += lane == 2 || lane == 7
+                    ? product(5) + product(4) : product(4) + product(5)
+                accumulator += lane == 1 || lane == 3 || lane == 6
+                    ? first + second : second + first
+            }
         }
-        return result
+        return accumulator
     }
 
     private mutating func loadCoefficientBank() -> Bool {
@@ -146,7 +184,8 @@ struct FIRState {
                   manifest[2] == 0x46, manifest[3] == 0x42,
                   unsigned32(manifest, 4) == 1 else { return false }
 
-            for publicChannel in 0..<Self.channels {
+            for internalChannel in 0..<Self.channels {
+                let publicChannel = Self.internalToPublic[internalChannel]
                 var wave: InlineArray<4152, UInt8> = .init(repeating: 0)
                 let loaded = withUnsafeMutablePointer(to: &wave) { pointer in
                     pointer.withMemoryRebound(to: UInt8.self, capacity: 4152) { bytes in
@@ -157,7 +196,7 @@ struct FIRState {
                         for index in 0..<32 where digest[index] != manifest[8 + publicChannel * 32 + index] {
                             return false
                         }
-                        return loadWave(bytes: bytes, publicChannel: publicChannel, coefficients: coefficients)
+                        return loadWave(bytes: bytes, internalChannel: internalChannel, coefficients: coefficients)
                     }
                 }
                 guard loaded else { return false }
@@ -228,26 +267,17 @@ struct FIRState {
     }
 
     private func loadWave(
-        bytes: UnsafePointer<UInt8>, publicChannel: Int, coefficients: UnsafeMutablePointer<Float>
+        bytes: UnsafePointer<UInt8>, internalChannel: Int, coefficients: UnsafeMutablePointer<Float>
     ) -> Bool {
-        let internalChannel: Int
-        switch publicChannel {
-        case 0: internalChannel = 1
-        case 1: internalChannel = 2
-        case 2: internalChannel = 0
-        case 3: internalChannel = 7
-        case 4: internalChannel = 5
-        case 5: internalChannel = 6
-        case 6: internalChannel = 3
-        default: internalChannel = 4
-        }
         for tap in 0..<Self.taps {
             let offset = 56 + tap * 8
             let left = Float(bitPattern: unsigned32(bytes, offset))
             let right = Float(bitPattern: unsigned32(bytes, offset + 4))
             guard left.isFinite, right.isFinite else { return false }
-            coefficients[(0 * Self.channels + internalChannel) * Self.taps + tap] = left
-            coefficients[(1 * Self.channels + internalChannel) * Self.taps + tap] = right
+            // Keep each tap's eight weights adjacent so both vector halves can reuse the same cache line.
+            let index = tap * Self.channels + internalChannel
+            coefficients[index] = left
+            coefficients[Self.taps * Self.channels + index] = right
         }
         return true
     }
@@ -316,9 +346,11 @@ struct FIRState {
                 case (0, 3), (1, 4), (0, 5), (1, 6): expected = gain
                 default: expected = 0
                 }
-                let base = (ear * Self.channels + channel) * Self.taps
+                let base = ear * Self.channels * Self.taps + channel
                 guard coefficients[base].bitPattern == expected.bitPattern else { return false }
-                for tap in 1..<Self.taps where coefficients[base + tap].bitPattern != 0 { return false }
+                for tap in 1..<Self.taps where coefficients[base + tap * Self.channels].bitPattern != 0 {
+                    return false
+                }
             }
         }
         return true

@@ -40,6 +40,7 @@ ColumnLayout {
     Component.onCompleted: loadEqualizer()
 
     Surface {
+        objectName: "soundProfilePanel"
         theme: page.app.theme
         Layout.fillWidth: true
         contentItem: ColumnLayout {
@@ -101,10 +102,11 @@ ColumnLayout {
             }
             Rectangle {
                 id: chart
+                objectName: "equalizerChart"
                 Layout.fillWidth: true
                 implicitHeight: 188
                 radius: 9
-                color: page.app.theme.chart
+                color: page.app.theme.surface
                 border.color: page.app.theme.border
                 readonly property int bandMargin: 28
                 readonly property int plotMargin: bandMargin + 10
@@ -180,6 +182,34 @@ ColumnLayout {
         contentItem: ColumnLayout {
             spacing: 20
             SectionHeading { theme: page.app.theme; title: "Sound processing"; description: "Settings for " + page.app.profileName(page.app.selectedProfileId); Layout.fillWidth: true }
+            SettingRow {
+                theme: page.app.theme
+                Layout.fillWidth: true
+                visible: page.app.selectedProfile !== null && page.app.selectedProfile.template !== "voice"
+                         && framePicker.choices.length > 0 && framePicker.reportedIndex >= 0
+                title: "Game playback frames"
+                description: "Lower values reduce delay. If audio crackles, choose a larger block. Changes apply immediately."
+                VerifiedChoiceBox {
+                    id: framePicker
+                    objectName: "playbackFrames"
+                    theme: page.app.theme
+                    backend: page.app.backend
+                    Layout.preferredWidth: 210
+                    Accessible.name: "Game playback frames at 48 kHz"
+                    readonly property var choices: page.app.state.playback_frame_choices || []
+                    model: choices.map(function(frames) {
+                        var suffix = frames === page.app.state.default_playback_frames ? " (default)"
+                                   : frames === 32 ? " (experimental)" : "";
+                        return frames + " · " + (frames / 48).toFixed(2) + " ms" + suffix;
+                    })
+                    reportedIndex: choices.indexOf(page.app.options.playback_frames)
+                    enabled: page.app.canChange && reportedIndex >= 0
+                    onActivated: function(index) {
+                        if (index !== reportedIndex && index >= 0 && index < choices.length)
+                            page.app.changeOption("playback_frames", choices[index]);
+                    }
+                }
+            }
             SettingRow {
                 theme: page.app.theme; title: "Dynamic range compression"; description: "Reduce the difference between quiet and loud sounds."; Layout.fillWidth: true
                 VerifiedChoiceBox {

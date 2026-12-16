@@ -2,6 +2,10 @@ import CoreFoundation
 import Foundation
 
 public struct ProfileOptions: Codable, Equatable, Sendable {
+    public static let playbackFrameChoices = [32, 64, 128, 256, 512]
+    public static let defaultPlaybackFrames = 64
+
+    public var playbackFrames: Int
     public var drc: Int
     public var outputALC: Bool
     public var microphoneAGC: Bool
@@ -14,8 +18,10 @@ public struct ProfileOptions: Codable, Equatable, Sendable {
     public init(
         drc: Int = 0, outputALC: Bool = false, microphoneAGC: Bool = false,
         hrtf: String = "standard", equalizer: [Double] = Array(repeating: 0, count: 10),
-        equalizerEnabled: Bool = false, soundMode: String = "standard", baseEqualizer: Bool = true
+        equalizerEnabled: Bool = false, soundMode: String = "standard", baseEqualizer: Bool = true,
+        playbackFrames: Int = Self.defaultPlaybackFrames
     ) {
+        self.playbackFrames = playbackFrames
         self.drc = drc
         self.outputALC = outputALC
         self.microphoneAGC = microphoneAGC
@@ -34,6 +40,24 @@ public struct ProfileOptions: Codable, Equatable, Sendable {
         case equalizerEnabled = "eq_enable"
         case soundMode = "sound_mode"
         case baseEqualizer = "base_eq"
+        case playbackFrames = "playback_frames"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        // Custom profiles saved before the frame selector lack only this field.
+        try self.init(
+            drc: fields.decode(Int.self, forKey: .drc),
+            outputALC: fields.decode(Bool.self, forKey: .outputALC),
+            microphoneAGC: fields.decode(Bool.self, forKey: .microphoneAGC),
+            hrtf: fields.decode(String.self, forKey: .hrtf),
+            equalizer: fields.decode([Double].self, forKey: .equalizer),
+            equalizerEnabled: fields.decode(Bool.self, forKey: .equalizerEnabled),
+            soundMode: fields.decode(String.self, forKey: .soundMode),
+            baseEqualizer: fields.decode(Bool.self, forKey: .baseEqualizer),
+            playbackFrames: fields.contains(.playbackFrames)
+                ? fields.decode(Int.self, forKey: .playbackFrames) : Self.defaultPlaybackFrames
+        )
     }
 
     public var hasEqualizer: Bool { equalizerEnabled || equalizer.contains(where: { $0 != 0 }) }
@@ -361,6 +385,7 @@ public struct SettingsStore: Sendable {
             "drc": options.drc, "output_alc": options.outputALC, "mic_agc": options.microphoneAGC,
             "hrtf": options.hrtf, "eq": options.equalizer, "eq_enable": options.equalizerEnabled,
             "sound_mode": options.soundMode, "base_eq": options.baseEqualizer,
+            "playback_frames": options.playbackFrames,
         ]
     }
 
@@ -381,6 +406,11 @@ public struct SettingsStore: Sendable {
         guard let drc = value["drc"] as? NSNumber, !Self.isBoolean(drc),
               !["f", "d"].contains(String(cString: drc.objCType)), (0...2).contains(drc.intValue) else {
             throw InzoneError.message("DRC mode must be an integer from 0 to 2")
+        }
+        guard let frames = value["playback_frames"] as? NSNumber, !Self.isBoolean(frames),
+              !["f", "d"].contains(String(cString: frames.objCType)),
+              ProfileOptions.playbackFrameChoices.contains(frames.intValue) else {
+            throw InzoneError.message("playback_frames must be an integer in \(ProfileOptions.playbackFrameChoices)")
         }
         func boolean(_ key: String) throws -> Bool {
             guard let number = value[key] as? NSNumber, Self.isBoolean(number) else {
@@ -410,7 +440,7 @@ public struct SettingsStore: Sendable {
         return try ProfileOptions(
             drc: drc.intValue, outputALC: boolean("output_alc"), microphoneAGC: boolean("mic_agc"),
             hrtf: hrtf, equalizer: equalizer, equalizerEnabled: boolean("eq_enable"),
-            soundMode: mode, baseEqualizer: boolean("base_eq")
+            soundMode: mode, baseEqualizer: boolean("base_eq"), playbackFrames: frames.intValue
         )
     }
 

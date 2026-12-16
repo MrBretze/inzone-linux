@@ -69,7 +69,7 @@ enable services, or restart desktop audio.
 
 ### Prepare assets and start the GUI
 
-Run setup as the desktop user. Choose **Set up headset → Set up** in the GUI
+Run setup as the desktop user. Choose **Settings → Set up headset → Set up** in the GUI
 or run the following command from any directory.
 
 ```sh

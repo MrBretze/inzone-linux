@@ -8,8 +8,7 @@ StartLimitBurst=120
 
 [Service]
 Type=simple
-Environment="PIPEWIRE_CONFIG_DIR=%h/.config/inzone-h9-ii"
-ExecStart=/usr/bin/pipewire -c filter-chain.conf
+ExecStart="%h/.local/bin/inzone-profile" --run-filter-chain
 Restart=on-failure
 RestartSec=2
 

@@ -4,6 +4,7 @@
 #include <ladspa.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,16 @@ int *inzone_dsp_errno_location(void) __asm__("__errno_location");
 char *inzone_dsp_getenv(const char *name) __asm__("getenv");
 
 int inzone_dsp_debug_open(const char *path);
+
+#if defined(__x86_64__)
+/* The compiler checks both the CPU feature and OS support for saving YMM state. */
+static inline bool inzone_dsp_supports_avx2(void) {
+    return __builtin_cpu_supports("avx2");
+}
+
+const LADSPA_Descriptor *inzone_dsp_avx2_descriptor(unsigned long index);
+void inzone_dsp_avx2_finalize(void);
+#endif
 
 static inline void inzone_dsp_debug_write(int file, const char *message, size_t count) {
     while (count > 0) {

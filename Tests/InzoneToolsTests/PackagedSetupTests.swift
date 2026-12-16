@@ -157,15 +157,15 @@ final class PackagedSetupTests: XCTestCase {
 
     func testAutomationUnitUsesPackagePathWithoutExpansion() throws {
         let template = "[Service]\nExecStart=old --auto-watch\nRestart=on-failure\n"
-        let result = try Installer.packagedAutomationUnit(
-            template, executable: URL(fileURLWithPath: "/opt/package %h/$PATH/quote\"/inzone-profile")
+        let result = try Installer.packagedServiceUnit(
+            template, executable: URL(fileURLWithPath: "/opt/package %h/$PATH/quote\"/inzone-profile"), command: "--auto-watch"
         )
         XCTAssertEqual(
             result,
             "[Service]\nExecStart=:\"/opt/package %%h/$PATH/quote\\\"/inzone-profile\" --auto-watch\nRestart=on-failure\n"
         )
-        XCTAssertThrowsError(try Installer.packagedAutomationUnit("[Service]\n", executable: URL(fileURLWithPath: "/usr/bin/inzone-profile")))
-        XCTAssertThrowsError(try Installer.packagedAutomationUnit(template, executable: URL(fileURLWithPath: "/opt/line\nbreak")))
+        XCTAssertThrowsError(try Installer.packagedServiceUnit("[Service]\n", executable: URL(fileURLWithPath: "/usr/bin/inzone-profile"), command: "--auto-watch"))
+        XCTAssertThrowsError(try Installer.packagedServiceUnit(template, executable: URL(fileURLWithPath: "/opt/line\nbreak"), command: "--auto-watch"))
     }
 
     func testPreparedSetupInstallsAudioResourcesWithoutCreatingLocalExecutable() async throws {
@@ -182,6 +182,12 @@ final class PackagedSetupTests: XCTestCase {
             XCTAssertEqual(manifest["sha256"], try Digests.sha256(file: repository.appendingPathComponent("native/inzone_dsp.so")))
             let unit = try String(contentsOf: home.appendingPathComponent(".config/systemd/user/inzone-profile-auto.service"), encoding: .utf8)
             XCTAssertTrue(unit.contains("ExecStart=:\"/usr/bin/printf\" --auto-watch"), unit)
+            let filter = try String(
+                contentsOf: home.appendingPathComponent(".config/systemd/user/inzone-filter-chain.service"),
+                encoding: .utf8
+            )
+            XCTAssertTrue(filter.contains("ExecStart=:\"/usr/bin/printf\" --run-filter-chain"), filter)
+            XCTAssertFalse(filter.contains("CPUAffinity="), filter)
         }
     }
 

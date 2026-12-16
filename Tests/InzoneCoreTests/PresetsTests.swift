@@ -67,6 +67,25 @@ final class PresetsTests: XCTestCase {
         }
     }
 
+    func testWindowsPresetRoundTripKeepsLinuxPlaybackFrames() throws {
+        try withFixture { directory, paths, presets in
+            let file = directory.appendingPathComponent("frames.json")
+            var options = try presets.preset("bass_boost")
+            options["playback_frames"] = 128
+            try save(options, paths: paths)
+            try presets.exportWindows(profile: "music", to: file)
+            let raw = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: file)) as? [[String: Any]])
+            XCTAssertEqual(raw.first?["EQPreset"] as? String, "BASS_BOOST")
+            let imported = try XCTUnwrap(presets.readWindows(file).first)
+            XCTAssertEqual(imported.options["playback_frames"] as? Int, 128)
+            var records = try presets.importWindowsCollection(file)
+            records[0].options = try SettingsStore(paths: paths).updated(records[0].options, with: ["playback_frames": 64])
+            let resetFile = directory.appendingPathComponent("reset.json")
+            try presets.exportWindowsCollection(records, to: resetFile)
+            XCTAssertEqual(try presets.importWindowsCollection(resetFile).first?.options, records[0].options)
+        }
+    }
+
     func testWindowsJSONCWithBOMPreservesStringsAndAcceptsCaseInsensitiveFields() throws {
         try withFixture { directory, _, presets in
             let file = directory.appendingPathComponent("windows.json")

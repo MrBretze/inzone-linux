@@ -50,9 +50,10 @@ TestCase {
         function options() {
             return {eq: [0,0,0,0,0,0,0,0,0,0], eq_enable: false, drc: 0,
                     output_alc: false, mic_agc: false, hrtf: "standard",
-                    sound_mode: "standard", base_eq: true};
+                    sound_mode: "standard", base_eq: true, playback_frames: 64};
         }
         return {version: 1, active_profile: "balanced",
+                playback_frame_choices: [32,64,128,256,512], default_playback_frames: 64,
                 profiles: [{id: "balanced", name: "Balanced", built_in: true, options: options()},
                            {id: "music", name: "Music", built_in: true, options: options()}],
                 device: {connected: true, fields: {anc: 0, ambient_level: 4, voice_focus: 0}},
@@ -151,19 +152,55 @@ TestCase {
         desktop.darkMode = true;
         compare(button.foreground, "#1a244e");
     }
+    function openSettings() {
+        mouseClick(control("navigation5"));
+        tryCompare(desktop, "currentPage", 5);
+        tryCompare(control("settingsPage"), "visible", true);
+        verifyRendered(desktop.contentItem);
+    }
+    function test_settingsGroupsSetupAndAppearanceWithoutService() {
+        mockBackend.connected = false;
+        verify(!control("setupButton").visible);
+        verify(!control("appearanceMode").visible);
+        keyClick(Qt.Key_6, Qt.ControlModifier);
+        tryCompare(desktop, "currentPage", 5);
+        verify(control("setupButton").visible && control("setupButton").enabled);
+        verify(control("appearanceMode").visible && control("appearanceMode").enabled);
+        verify(!control("headsetSummary").visible);
+        verify(!control("refreshButton").visible);
+        keyClick(Qt.Key_1, Qt.ControlModifier);
+        tryCompare(desktop, "currentPage", 0);
+        verify(!control("settingsPage").visible);
+        compare(mockBackend.calls.length, 0);
+    }
+    function test_soundAndHeadsetShareSurfaceColors() {
+        for (var mode of ["light", "dark"]) {
+            desktop.appearanceMode = mode;
+            desktop.highContrast = false;
+            desktop.currentPage = 0;
+            var surface = desktop.theme.surface;
+            compare(control("headsetSummary").background.color, surface);
+            compare(control("soundProfilePanel").background.color, surface);
+            compare(control("equalizerPanel").background.color, surface);
+            compare(control("equalizerChart").color, surface);
+            desktop.currentPage = 2;
+            compare(control("noiseControlPanel").background.color, surface);
+        }
+    }
     function test_appearanceChangesOnlyTheWindow() {
-        var appearance = control("appearanceButton");
-        var menu = control("appearanceMenu");
-        mouseClick(appearance);
-        tryCompare(menu, "opened", true);
-        mouseClick(control("darkAppearance"));
+        openSettings();
+        var appearance = control("appearanceMode");
+        compare(appearance.currentIndex, 0);
+        appearance.currentIndex = 2;
+        appearance.activated(2);
         tryCompare(desktop, "darkMode", true);
-        tryCompare(menu, "visible", false);
-        mouseClick(appearance);
-        tryCompare(menu, "opened", true);
+        revealControl(control("reduceTransparencyAction"));
         mouseClick(control("reduceTransparencyAction"));
         tryCompare(desktop, "reduceTransparency", true);
         compare(control("headerMaterial").effectEnabled, false);
+        appearance.currentIndex = 1;
+        appearance.activated(1);
+        tryCompare(desktop, "darkMode", false);
         compare(mockBackend.calls.length, 0);
     }
     function test_desktopBackdropFollowsTheRendererAndAccessibilitySettings() {
@@ -220,6 +257,7 @@ TestCase {
     function test_automaticSetupWithAnEmptyPathRequiresConsentToUpdate() {
         mockBackend.connected = false;
         mockBackend.existingSetup = true;
+        openSettings();
         mouseClick(control("setupButton"));
         tryCompare(control("setupDialog"), "opened", true);
         compare(control("installerPath").text, "");
@@ -239,6 +277,7 @@ TestCase {
         verify(mockBackend.setupCalls[2].confirmed);
     }
     function test_systemRepairRequiresAnExplicitRequest() {
+        openSettings();
         mouseClick(control("setupButton"));
         tryCompare(control("setupDialog"), "opened", true);
         let repair = control("repairSystemFilesButton");
@@ -255,6 +294,7 @@ TestCase {
     function test_setupRequiresConsentToUpdate() {
         mockBackend.connected = false;
         mockBackend.existingSetup = true;
+        openSettings();
         mouseClick(control("setupButton"));
         let dialog = control("setupDialog");
         tryCompare(dialog, "opened", true);
@@ -279,6 +319,7 @@ TestCase {
         desktop.showNormal();
         desktop.width = 640;
         desktop.height = 360;
+        openSettings();
         mouseClick(control("setupButton"));
         let dialog = control("setupDialog");
         tryCompare(dialog, "opened", true);
@@ -292,6 +333,7 @@ TestCase {
                "Button at " + location.y + " in dialog " + dialog.y + "/" + dialog.height + " exceeds window height " + desktop.height);
     }
     function test_freshSetupUsesSelectedInstallerWithoutConfirmation() {
+        openSettings();
         mouseClick(control("setupButton"));
         tryCompare(control("setupDialog"), "opened", true);
         mouseClick(control("browseInstallerButton"));
@@ -520,6 +562,51 @@ TestCase {
         compare(mockBackend.calls.length, 1);
         compare(mockBackend.calls[0].method, "ActivateProfile");
         compare(mockBackend.calls[0].first, "music");
+    }
+    function test_playbackFrameSelectionTracksServiceAndRollsBack() {
+        var picker = control("playbackFrames");
+        verify(picker.enabled);
+        compare(picker.count, 5);
+        compare(picker.currentIndex, 1);
+        verify(picker.currentText.indexOf("64") >= 0);
+        verify(picker.currentText.indexOf("1.33") >= 0);
+        compare(mockBackend.calls.length, 0);
+        picker.currentIndex = 2;
+        picker.activated(2);
+        compare(mockBackend.calls[0].method, "SetProfileOptions");
+        compare(mockBackend.calls[0].first, "balanced");
+        compare(JSON.parse(mockBackend.calls[0].second), {playback_frames: 128});
+        verify(!picker.enabled);
+        mockBackend.errorMessage = "Could not verify Game playback.";
+        mockBackend.busy = false;
+        tryCompare(picker, "currentIndex", 1);
+        var state = fixture();
+        state.profiles[1].options.playback_frames = 512;
+        mockBackend.stateJSON = JSON.stringify(state);
+        desktop.selectedProfileId = "music";
+        tryCompare(picker, "currentIndex", 4);
+        picker.currentIndex = 3;
+        picker.activated(3);
+        compare(mockBackend.calls[1].first, "music");
+        compare(JSON.parse(mockBackend.calls[1].second).playback_frames, 256);
+        state.profiles[1].options.playback_frames = 256;
+        mockBackend.stateJSON = JSON.stringify(state);
+        mockBackend.busy = false;
+        tryCompare(picker, "currentIndex", 3);
+        compare(mockBackend.calls.length, 2);
+    }
+    function test_playbackFramesHiddenForVoiceAndOlderService() {
+        var picker = control("playbackFrames");
+        var state = fixture();
+        state.profiles[0].template = "voice";
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "visible", false);
+        desktop.selectedProfileId = "music";
+        tryCompare(picker, "visible", true);
+        delete state.playback_frame_choices;
+        mockBackend.stateJSON = JSON.stringify(state);
+        tryCompare(picker, "visible", false);
+        compare(mockBackend.calls.length, 0);
     }
     function test_failedEqualizerApplyPreservesDraft() {
         var page = control("soundPage");

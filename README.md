@@ -101,6 +101,10 @@ inzone-profile surround
 
 The Sony spatial audio stack is now active.
 
+Game playback defaults to **64 frames at 48 kHz**. Choose **Sound → Sound
+processing → Game playback frames** to change the request for a profile.
+If playback crackles, try 128 frames. See [Game playback on the H9 II](docs/low-latency/README.md).
+
 ---
 
 ## Debian packages
@@ -137,7 +141,7 @@ The desktop uses Swift, Qt Quick 6.10 or later, and the pinned
 [Qt Bridge for Swift](https://github.com/qt/qtbridge-swift) `0.2.0-beta` revision.
 On Wayland, the navigation and workspace tint the desktop behind the window.
 KWin blurs the background when its Blur effect is enabled. The toolbar also
-softens settings as they scroll underneath. **Appearance** offers system, light
+softens settings as they scroll underneath. **Settings → Appearance** offers system, light
 and dark themes and a **Reduce transparency** option.
 [Fluent 2](https://fluent2.microsoft.design/)
 
@@ -145,7 +149,7 @@ and dark themes and a **Reduce transparency** option.
 
 *INZONE Control on KDE Wayland with a connected H9 II and the Music profile active.*
 
-Choose **Set up headset → Set up** to find a verified INZONE Hub EXE in the
+Choose **Settings → Set up headset → Set up** to find a verified INZONE Hub EXE in the
 setup cache or Downloads. If no supported installer is available locally, setup
 downloads it from Sony. You can also choose a file. An existing installation
 prompts for **Force update** or **Cancel** before setup starts. Setup keeps
@@ -565,7 +569,10 @@ not an unrestricted byte-for-byte identity operation. Windows collection files
 are limited to 16 MiB and 256 entries. Linux-only options that cannot be represented
 without loss cause export to fail instead of being silently dropped.
 
-Acceptance by INZONE Hub and preservation of the Linux routing-template extension
+A nondefault Game block size is stored in the Linux extension
+`x-inzone-linux-playback-frames`. A missing field uses the default of 64.
+
+Acceptance by INZONE Hub and preservation of the Linux extensions
 after Hub loads and saves the file remain `Verification required`. When a unique
 `ProfileID` matches the collection already installed on the same machine, import
 can recover a stripped routing template from that existing record. A cross-machine

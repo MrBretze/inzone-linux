@@ -31,6 +31,11 @@ private struct DSPDebugState {
         write(staticCString("inzone-dsp event=instantiate plugin="), count: 36)
         writeUnsigned(UInt64(kind.rawValue))
         write(staticCString("\n"), count: 1)
+        #if INZONE_AVX2_VARIANT
+        writeMetric("inzone-dsp simd_avx2=", 1)
+        #else
+        writeMetric("inzone-dsp simd_avx2=", 0)
+        #endif
     }
 
     mutating func close() {
@@ -157,35 +162,53 @@ private struct PluginState {
         }
     }
 
-    @_noLocks
-    mutating func processBiquad(_ sample: Float) -> Float {
-        let output: Double
-        if kind == .equalizerBiquad {
-            // Each assignment retains the single-precision rounding of the user EQ.
-            var value = controls[0] * sample + controls[1] * Float(history[0])
-            value += controls[2] * Float(history[1])
-            value -= controls[3] * Float(history[2])
-            value -= controls[4] * Float(history[3])
-            output = Double(value)
-        } else {
-            // The model filter evaluates its feed-forward terms in this exact order.
-            var value = Double(controls[1]) * history[0] + Double(controls[2]) * history[1]
-            value += Double(controls[0]) * Double(sample)
-            value -= Double(controls[4]) * history[3]
-            value -= Double(controls[3]) * history[2]
-            output = value
+    // The descriptors have different rounding points. Specialize once per block and keep the delay line local.
+    @inline(__always) @_noLocks
+    mutating func processBiquad<Sample: BinaryFloatingPoint>(
+        input: UnsafePointer<Float>, output: UnsafeMutablePointer<Float>, count: Int,
+        precision: Sample.Type
+    ) {
+        let b0 = Sample(controls[0]), b1 = Sample(controls[1]), b2 = Sample(controls[2])
+        let a1 = Sample(controls[3]), a2 = Sample(controls[4])
+        var x1 = Sample(history[0]), x2 = Sample(history[1])
+        var y1 = Sample(history[2]), y2 = Sample(history[3])
+        for frame in 0..<count {
+            var sample = input[frame]
+            if !sample.isFinite {
+                debug.nonfiniteInputs &+= 1
+                sample = 0
+            }
+            let x = Sample(sample)
+            var value: Sample
+            if precision == Float.self {
+                value = b0 * x + b1 * x1
+                value += b2 * x2
+                value -= a1 * y1
+                value -= a2 * y2
+            } else {
+                value = b1 * x1 + b2 * x2
+                value += b0 * x
+                value -= a2 * y2
+                value -= a1 * y1
+            }
+            let result = Float(value)
+            // Narrowing to Float also catches nonfinite Double results and finite overflow.
+            guard result.isFinite else {
+                debug.biquadRecoveries &+= 1
+                x1 = 0
+                x2 = 0
+                y1 = 0
+                y2 = 0
+                output[frame] = 0
+                continue
+            }
+            x2 = x1
+            x1 = x
+            y2 = y1
+            y1 = value
+            output[frame] = result
         }
-        let result = Float(output)
-        guard output.isFinite, result.isFinite else {
-            debug.biquadRecoveries &+= 1
-            history = .init(repeating: 0)
-            return 0
-        }
-        history[1] = history[0]
-        history[0] = Double(sample)
-        history[3] = history[2]
-        history[2] = output
-        return result
+        history = [Double(x1), Double(x2), Double(y1), Double(y2)]
     }
 
     @_noLocks
@@ -211,7 +234,7 @@ private struct PluginState {
     }
 }
 
-@c(inzone_dsp_instantiate)
+// Swift supplies the C thunks when these private callbacks are assigned to the LADSPA descriptor.
 private func instantiate(_ descriptor: UnsafePointer<LADSPA_Descriptor>?,
                          _ rate: CUnsignedLong) -> LADSPA_Handle? {
     guard rate == 48_000, let descriptor,
@@ -233,7 +256,6 @@ private func instantiate(_ descriptor: UnsafePointer<LADSPA_Descriptor>?,
 }
 
 @_noLocks
-@c(inzone_dsp_connect)
 private func connect(_ handle: LADSPA_Handle?, _ port: CUnsignedLong,
                      _ data: UnsafeMutablePointer<LADSPA_Data>?) {
     guard port < 11, let handle else { return }
@@ -241,14 +263,12 @@ private func connect(_ handle: LADSPA_Handle?, _ port: CUnsignedLong,
 }
 
 @_noLocks
-@c(inzone_dsp_activate)
 private func activate(_ handle: LADSPA_Handle?) {
     guard let handle else { return }
     handle.assumingMemoryBound(to: PluginState.self).pointee.configure(force: true)
 }
 
 @_noLocks
-@c(inzone_dsp_run)
 private func run(_ handle: LADSPA_Handle?, _ frames: CUnsignedLong) {
     guard let handle, frames <= CUnsignedLong(Int.max) else { return }
     let state = handle.assumingMemoryBound(to: PluginState.self)
@@ -262,14 +282,8 @@ private func run(_ handle: LADSPA_Handle?, _ frames: CUnsignedLong) {
             state.pointee.debug.missingPortRuns &+= 1
             return
         }
-        for frame in 0..<Int(frames) {
-            // Every input is captured before either output is written for aliased hosts.
-            var inputs: InlineArray<8, Float> = .init(repeating: 0)
-            for channel in 0..<8 { inputs[channel] = state.pointee.ports[channel]?[frame] ?? 0 }
-            let output = state.pointee.fir.process(inputs: inputs)
-            outputLeft[frame] = output.left
-            outputRight[frame] = output.right
-        }
+        state.pointee.fir.process(ports: state.pointee.ports, frames: Int(frames),
+                                  outputLeft: outputLeft, outputRight: outputRight)
         return
     }
     if state.pointee.kind == .spatial, let latency = state.pointee.ports[5] {
@@ -281,6 +295,20 @@ private func run(_ handle: LADSPA_Handle?, _ frames: CUnsignedLong) {
           let outputLeft = state.pointee.ports[mono ? 1 : 2] else {
         state.pointee.debug.missingPortRuns &+= 1
         return
+    }
+    switch state.pointee.kind {
+    case .biquad:
+        state.pointee.processBiquad(
+            input: inputLeft, output: outputLeft, count: Int(frames), precision: Double.self
+        )
+        return
+    case .equalizerBiquad:
+        state.pointee.processBiquad(
+            input: inputLeft, output: outputLeft, count: Int(frames), precision: Float.self
+        )
+        return
+    default:
+        break
     }
     let inputRight = state.pointee.ports[1]
     let outputRight = state.pointee.ports[3]
@@ -302,12 +330,10 @@ private func run(_ handle: LADSPA_Handle?, _ frames: CUnsignedLong) {
             right = 0
         }
         switch state.pointee.kind {
-        case .firStandard, .firPersonal, .firDownmix:
+        case .firStandard, .firPersonal, .firDownmix, .biquad, .equalizerBiquad:
             break
         case .spatial:
             state.pointee.processSpatial(left: &left, right: &right)
-        case .biquad, .equalizerBiquad:
-            left = state.pointee.processBiquad(left)
         case .automaticLevel:
             state.pointee.automaticLevel.process(left: &left, right: &right)
         case .dynamicRange, .microphone:
@@ -318,7 +344,6 @@ private func run(_ handle: LADSPA_Handle?, _ frames: CUnsignedLong) {
     }
 }
 
-@c(inzone_dsp_cleanup)
 private func cleanup(_ handle: LADSPA_Handle?) {
     guard let handle else { return }
     let state = handle.assumingMemoryBound(to: PluginState.self)
@@ -461,15 +486,33 @@ private let descriptorStorage: DescriptorStorage = {
     return storage
 }()
 
+// Choose a complete descriptor before instantiation. Its callbacks always use the same state layout.
+#if INZONE_AVX2_VARIANT
+@c(inzone_dsp_avx2_descriptor)
+#else
 @c(ladspa_descriptor)
+#endif
 public func descriptorAt(_ index: CUnsignedLong) -> UnsafePointer<LADSPA_Descriptor>? {
+    #if INZONE_AVX2_DISPATCH
+    if inzone_dsp_supports_avx2() { return inzone_dsp_avx2_descriptor(index) }
+    #endif
     guard index < 9 else { return nil }
     return UnsafePointer(descriptorStorage.descriptors + Int(index))
 }
 
 // The linker registers this function as DT_FINI so dlclose releases all metadata storage.
+#if INZONE_AVX2_VARIANT
+@c(inzone_dsp_avx2_finalize)
+#else
 @c(inzone_dsp_finalize)
+#endif
 public func finalizeDescriptors() {
+    #if INZONE_AVX2_DISPATCH
+    if inzone_dsp_supports_avx2() {
+        inzone_dsp_avx2_finalize()
+        return
+    }
+    #endif
     storageToRelease?.release()
     storageToRelease = nil
 }

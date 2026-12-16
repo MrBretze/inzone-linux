@@ -89,6 +89,26 @@ final class ProfileControllerTests: XCTestCase {
         })
     }
 
+    func testPlaybackFrameChangeWaitsForGameAndPrerollsAtSelectedSize() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let runner = ScriptedRunner([
+            .output(["pw-dump"], try nodes(latency: 256)),
+            .output(["pactl", "get-default-sink"], previousSink),
+            .output(restart), .output(active),
+            .output(["pw-dump"], try downmixNodes(latency: 256)),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 128)),
+            .output(["pactl", "set-default-sink", GraphRenderer.downmixSink]),
+            .silence(target: GraphRenderer.downmixSink, frames: 128),
+            .output(["pw-dump"], try downmixNodes(latency: 256, gameLatency: 128)),
+        ])
+        try ProfileController(paths: fixture.paths, runner: runner)
+            .changeOptions("balanced", updates: ["playback_frames": 128])
+        runner.assertFinished()
+        let store = SettingsStore(paths: fixture.paths)
+        XCTAssertEqual(store.dictionary(try store.options("balanced"))["playback_frames"] as? Int, 128)
+    }
+
     func testDownmixWaitsUntilEveryLayoutSinkIsAvailable() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -1136,21 +1156,21 @@ final class ProfileControllerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: retired.path))
     }
 
-    private func nodes(latency: Int) throws -> String {
+    private func nodes(latency: Int, gameLatency: Int? = nil) throws -> String {
         let values: [[String: Any]] = [ProfileController.game, ProfileController.chat].enumerated().map { index, name in
             [
                 "id": 11 + index,
                 "type": "PipeWire:Interface:Node",
-                "info": ["props": ["node.name": name, "node.latency": "\(latency)/48000"]],
+                "info": ["props": ["node.name": name, "node.latency": "\(name == ProfileController.game ? gameLatency ?? latency : latency)/48000"]],
             ]
         }
         return String(decoding: try JSONSerialization.data(withJSONObject: values), as: UTF8.self)
     }
 
     private func downmixNodes(
-        latency: Int, linked: Bool = true, completeFamily: Bool = true
+        latency: Int, gameLatency: Int = 64, linked: Bool = true, completeFamily: Bool = true
     ) throws -> String {
-        var values = try JSONSupport.decode(Data(nodes(latency: latency).utf8)) as! [[String: Any]]
+        var values = try JSONSupport.decode(Data(nodes(latency: latency, gameLatency: gameLatency).utf8)) as! [[String: Any]]
         values.append([
             "id": 13,
             "type": "PipeWire:Interface:Node",
@@ -1196,7 +1216,7 @@ final class ProfileControllerTests: XCTestCase {
     private func surroundNodes(
         linkedToGame: Bool, completeFamily: Bool = true
     ) throws -> String {
-        var values = try JSONSupport.decode(Data(nodes(latency: 256).utf8)) as! [[String: Any]]
+        var values = try JSONSupport.decode(Data(nodes(latency: 256, gameLatency: 64).utf8)) as! [[String: Any]]
         values.append([
             "id": 13, "type": "PipeWire:Interface:Node",
             "info": ["props": ["node.name": ProfileController.surround]],
@@ -1296,10 +1316,10 @@ final class ProfileControllerTests: XCTestCase {
             Step(arguments: arguments, fails: true)
         }
 
-        static func silence(target: String, timedOut: Bool = false) -> Step {
+        static func silence(target: String, frames: Int? = nil, timedOut: Bool = false) -> Step {
             Step(arguments: [
                 "pw-cat", "-p", "--raw", "--format", "f32", "--rate", "48000",
-                "--channels", "2", "--latency", "256", "--target", target, "-",
+                "--channels", "2", "--latency", String(frames ?? (target == ProfileController.chat ? 256 : 64)), "--target", target, "-",
             ], fails: timedOut, timedOut: timedOut, input: Data(count: 4096 * 8), timeout: 8)
         }
     }

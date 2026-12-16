@@ -136,6 +136,8 @@ public final class LiveControlBackend: ControlBackend {
             "active_profile": activeProfile,
             "profile_error": profileError,
             "profiles": profiles,
+            "playback_frame_choices": ProfileOptions.playbackFrameChoices,
+            "default_playback_frames": ProfileOptions.defaultPlaybackFrames,
             "presets": SonyPresets.labels,
             "device": ["connected": false],
             "device_fields": InzoneDevice.fields.map { field -> [String: Any] in
