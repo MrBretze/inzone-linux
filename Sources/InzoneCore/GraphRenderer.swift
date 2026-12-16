@@ -20,6 +20,8 @@ public struct GraphRenderer: Sendable {
         }
     }
 
+    // The spatial limiter reports its own delay independently of the PipeWire scheduling period.
+    private static let filterLatency = "256/48000"
     public static let game = "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"
     public static let sink = "inzone.sony-surround"
     public static let downmixSink = "inzone.sony-downmix"
@@ -201,7 +203,7 @@ public struct GraphRenderer: Sendable {
                 "node.description": "INZONE H9 II - Sony Downmix " + layoutDescription(layout),
                 "media.class": "Audio/Sink", "audio.channels": layout.channels.count,
                 "audio.position": layout.channels,
-                "node.latency": "32/48000", "node.rate": "1/48000", "priority.session": 1500,
+                "node.latency": Self.filterLatency, "node.rate": "1/48000", "priority.session": 1500,
                 "stream.dont-remix": true, "channelmix.upmix": false,
             ],
             "playback.props": [
@@ -273,7 +275,7 @@ public struct GraphRenderer: Sendable {
                 "node.description": "INZONE H9 II - Sony Surround " + layoutDescription(layout),
                 "media.class": "Audio/Sink", "audio.channels": layout.channels.count,
                 "audio.position": layout.channels,
-                "node.latency": "32/48000", "node.rate": "1/48000", "priority.session": 1500,
+                "node.latency": Self.filterLatency, "node.rate": "1/48000", "priority.session": 1500,
                 "stream.dont-remix": true, "channelmix.upmix": false,
             ],
             "playback.props": [

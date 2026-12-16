@@ -369,6 +369,11 @@ final class SettingsTests: XCTestCase {
             let coefficients = Array(repeating: [1, 0, 0, 0, 0], count: 7)
             try Data(JSONSupport.encode(coefficients).utf8).write(to: paths.assetsDirectory.appendingPathComponent("h9-ii-biquads.json"))
             let renderer = GraphRenderer(paths: paths)
+            for layout in GraphRenderer.InputChannelLayout.allCases {
+                let surround = try renderer.buildSurround(assets: paths.assetsDirectory, plugin: paths.pluginURL, layout: layout)
+                let capture = try XCTUnwrap(surround["capture.props"] as? [String: Any])
+                XCTAssertEqual(capture["node.latency"] as? String, "256/48000", layout.rawValue)
+            }
             let complete = try renderer.buildSurround(assets: paths.assetsDirectory, plugin: paths.pluginURL, drc: 2)
             let graph = try XCTUnwrap(complete["filter.graph"] as? [String: Any])
             XCTAssertEqual(graph["inputs"] as? [String], GraphRenderer.channels.map { "fir:Input " + $0 })
@@ -407,7 +412,7 @@ final class SettingsTests: XCTestCase {
             XCTAssertEqual((spatial["control"] as? [String: Int])?["Boost"], 1)
             let capture = try XCTUnwrap(complete["capture.props"] as? [String: Any])
             XCTAssertEqual(capture["node.name"] as? String, GraphRenderer.downmixSevenPointOneSink)
-            XCTAssertEqual(capture["node.latency"] as? String, "32/48000")
+            XCTAssertEqual(capture["node.latency"] as? String, "256/48000")
             XCTAssertEqual(capture["audio.position"] as? [String], GraphRenderer.channels)
             let rendered = try renderer.renderConfigurations(profile: "music", template: "{}")
             let wirePlumber = try configuration(rendered.wirePlumber)
@@ -418,6 +423,7 @@ final class SettingsTests: XCTestCase {
             let layouts = try modules.map { module -> (String, [String]) in
                 let arguments = try XCTUnwrap(module["args"] as? [String: Any])
                 let capture = try XCTUnwrap(arguments["capture.props"] as? [String: Any])
+                XCTAssertEqual(capture["node.latency"] as? String, "256/48000")
                 return (
                     try XCTUnwrap(capture["node.name"] as? String),
                     try XCTUnwrap(capture["audio.position"] as? [String])

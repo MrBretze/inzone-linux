@@ -262,14 +262,8 @@ private func run(_ handle: LADSPA_Handle?, _ frames: CUnsignedLong) {
             state.pointee.debug.missingPortRuns &+= 1
             return
         }
-        for frame in 0..<Int(frames) {
-            // Every input is captured before either output is written for aliased hosts.
-            var inputs: InlineArray<8, Float> = .init(repeating: 0)
-            for channel in 0..<8 { inputs[channel] = state.pointee.ports[channel]?[frame] ?? 0 }
-            let output = state.pointee.fir.process(inputs: inputs)
-            outputLeft[frame] = output.left
-            outputRight[frame] = output.right
-        }
+        state.pointee.fir.process(ports: state.pointee.ports, frames: Int(frames),
+                                  outputLeft: outputLeft, outputRight: outputRight)
         return
     }
     if state.pointee.kind == .spatial, let latency = state.pointee.ports[5] {
