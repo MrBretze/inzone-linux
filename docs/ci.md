@@ -98,28 +98,34 @@ Toolchains, sysroots, package build directories, logs, and artifacts use
 starts with fresh preparation and build directories. `SOURCE_DATE_EPOCH` is the
 checked-out commit's timestamp.
 
-## Portable packages and RPM
+## RPM, AppImage and tarball
 
-The `portable` matrix runs three parallel jobs after the lint job on
-`ubuntu-24.04`, natively rather than against a Debian sysroot: `appimage`,
-`tarball`, and `rpm`. Each installs the signed Swift 6.3.3 toolchain and
-prepares the pinned Qt SDK with
-[`scripts/ci/prepare-qt.py`](../scripts/ci/prepare-qt.py), which uses the same
-verified archives as the Debian jobs. `SOURCE_DATE_EPOCH`, the commit time, sets
-the build part of the bundle version.
+The `package` matrix has a third job, `RPM x86_64`, next to the two Debian jobs.
+It configures the same `/usr` tree as the Debian package, natively on
+`ubuntu-24.04` rather than against a Debian sysroot, with the pinned Qt SDK
+bundled. [`scripts/ci/prepare-qt.py`](../scripts/ci/prepare-qt.py) prepares that
+SDK from the Debian jobs' verified archive list. The job builds the RPM with
+`make rpm`, checks it with [`scripts/ci/verify-rpm.py`](../scripts/ci/verify-rpm.py)
+(required payload files, no `.build-id` links, and a declared requirement for
+every system library the payload links outside its private runtime), then
+installs it in a `fedora:latest` container, runs `rpm -V`, the command help, and
+the offscreen GUI smoke test, and removes it.
+
+The `portable` matrix builds the AppImage and the tarball in two parallel jobs,
+also natively with the bundled Qt SDK. `SOURCE_DATE_EPOCH`, the commit time,
+sets the build part of the bundle version.
 
 | Job | Steps |
 | --- | --- |
-| `tarball` | Builds the free DSP plugin, runs `AudioStackRequirementsTests`, `SupportTests`, `DeviceTests`, `BundleInstallerTests`, and `PackagedSetupTests`, then builds the tarball with `make bundle`. The tests run only here because the three formats share the same sources. |
-| `appimage` | Downloads appimagetool 1.9.1 with a pinned SHA-256 and builds the AppImage with `make bundle`. |
-| `rpm` | Builds the RPM with `make rpm`, checks it with [`scripts/ci/verify-rpm.py`](../scripts/ci/verify-rpm.py) (required payload files, no `.build-id` links, and a declared requirement for every system library the payload links outside its private runtime), then installs it in a `fedora:latest` container, runs `rpm -V`, the command help, and the offscreen GUI smoke test, and removes it. |
+| `Tarball x86_64` | Builds the free DSP plugin, runs `AudioStackRequirementsTests`, `SupportTests`, `DeviceTests`, `BundleInstallerTests`, and `PackagedSetupTests`, then builds the tarball with `make bundle`. The tests run only here because the formats share the same sources. |
+| `AppImage x86_64` | Downloads appimagetool 1.9.1 with a pinned SHA-256 and builds the AppImage with `make bundle`. |
 
 | Artifact | Contents | Retention |
 | --- | --- | --- |
+| `inzone-linux-rpm-x86_64` | RPM and `SHA256SUMS` | 14 days |
 | `inzone-linux-appimage-x86_64` | AppImage and `SHA256SUMS` | 14 days |
 | `inzone-linux-tarball-x86_64` | Tarball and `SHA256SUMS` | 14 days |
-| `inzone-linux-rpm-x86_64` | RPM and `SHA256SUMS` | 14 days |
-| `FORMAT-diagnostics` | Build, test, and Fedora installation logs | 14 days |
+| `rpm-diagnostics`, `appimage-diagnostics`, `tarball-diagnostics` | Build, test, and Fedora installation logs | 14 days |
 
 The binaries require glibc 2.38 or newer. The RPM was also installed and
 smoke-tested on openSUSE Tumbleweed locally; CI covers Fedora only.
