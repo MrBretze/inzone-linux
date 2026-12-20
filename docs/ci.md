@@ -132,7 +132,9 @@ smoke-tested on openSUSE Tumbleweed locally; CI covers Fedora only.
 
 ## Releases
 
-Pushing a tag that starts with `v`, for example `v0.1.0`, runs the `release`
+Pushing a tag that starts with `v`, for example `v0.1.0`, first checks that the
+tag matches the `project()` version in `CMakeLists.txt` (a `-rc1` style suffix is
+allowed), then runs the `release`
 job after the Debian and portable jobs all succeed. It downloads their
 artifacts and publishes a GitHub release with the AppImage and its `.zsync` file, tarball, RPM, both
 `.deb` files, a combined `SHA256SUMS`, and notes that
