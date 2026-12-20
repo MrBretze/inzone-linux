@@ -51,7 +51,6 @@ Sony account and cloud functions are outside the project scope. Firmware support
   - Swift 6.3 or higher ([Official Swift Installation Guide](https://www.swift.org/install/linux/))
   - `build-essential` (`make`, C compiler, and linker)
   - `ladspa-sdk` (LADSPA C headers)
-  - `7zip` (`7z` or `7zz`)
 
 > **Note**: Neither the Swift toolchain nor .NET is required for daily operation after installation. CLI binaries are statically linked against the Swift standard library, and the DSP plugin is compiled using Embedded Swift for minimal, standalone execution.
 
@@ -68,7 +67,7 @@ The default download is Sony INZONE Hub **1.0.21.0**. If you already have the
 Debian / Ubuntu:
 ```sh
 sudo apt update
-sudo apt install pipewire-bin pulseaudio-utils 7zip build-essential ladspa-sdk
+sudo apt install pipewire-bin pulseaudio-utils build-essential ladspa-sdk
 ```
 
 ### 2. Build and Install

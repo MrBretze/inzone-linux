@@ -112,7 +112,6 @@ To download and prepare the pinned INZONE Hub asset inputs in the user's cache:
 inzone-tools setup --download
 ```
 
-This mode requires 7-Zip.
 Both `--auto` and `--download` may contact Sony. Firmware support is read-only.
 
 Setup uses the existing installer, preserves user state, and points automation

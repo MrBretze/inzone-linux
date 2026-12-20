@@ -504,23 +504,9 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
         try FileManager.default.createDirectory(at: report.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("current asset".utf8).write(to: currentAsset)
         try Data("reviewed report".utf8).write(to: report)
-        let archiveTool = fixture.directory.appendingPathComponent("7zz")
         let decompiler = fixture.directory.appendingPathComponent("ilspycmd")
         try Self.writeExecutableELF(to: decompiler)
         let runner = ScriptedRunner { arguments, timeout in
-            if arguments.first == archiveTool.path {
-                XCTAssertEqual(timeout, 120)
-                XCTAssertEqual(Array(arguments[1...3]), ["x", "-y", "-bd"])
-                let output = URL(fileURLWithPath: String(arguments[4].dropFirst(2)))
-                try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-                if arguments.last == "Data1.cab" {
-                    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: arguments[5])), fixture.msi)
-                    try Data("cabinet".utf8).write(to: output.appendingPathComponent("Data1.cab"))
-                } else {
-                    try fixture.assembly.write(to: output.appendingPathComponent("inzonehub.dll"))
-                }
-                return ""
-            }
             XCTAssertTrue(arguments[0].hasPrefix("/proc/"))
             XCTAssertTrue(arguments[0].contains("/fd/"))
             XCTAssertEqual(Array(arguments[1...3]), ["--disable-updatecheck", "-t", AssetExport.managedSourceTargets[0].typeName])
@@ -529,12 +515,12 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
         }
         let fetcher = AssetFetcher(options: .init(repository: fixture.directory), runner: runner)
 
-        XCTAssertThrowsError(try fetcher.prepare(installer: installer, metadata: metadata,
-                                                sevenZip: archiveTool, decompiler: decompiler)) { error in
+        XCTAssertThrowsError(try fetcher.prepare(installer: installer, metadata: metadata, decompiler: decompiler)) { error in
             XCTAssertTrue(error.localizedDescription.contains("simulated decompiler failure"))
         }
 
-        XCTAssertEqual(runner.count, 3)
+        // MSI and CAB extraction run in-process; only the explicitly requested decompiler is launched.
+        XCTAssertEqual(runner.count, 1)
         XCTAssertEqual(try Data(contentsOf: currentAsset), Data("current asset".utf8))
         XCTAssertEqual(try Data(contentsOf: report), Data("reviewed report".utf8))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: report.deletingLastPathComponent().path), ["reviewed-report.json"])
@@ -769,8 +755,11 @@ final class AssetFetcherTests: XCTestCase, @unchecked Sendable {
 
     private struct Fixture: Sendable {
         let directory: URL
-        let msi = Data("embedded MSI".utf8)
         let assembly = Data("managed assembly".utf8)
+        /// A real compound file holding Data1.cab, so extraction runs the built-in MSI and CAB readers.
+        let msi = ArchiveFixtures.compoundFile(streamName: "Data1.cab", content: ArchiveFixtures.storedCabinet([
+            ("inzonehub.dll", Data("managed assembly".utf8)), ("padding.bin", Data(repeating: 0, count: 4096)),
+        ]))
         var installer: Data { Data("prefix".utf8) + msi + Data("suffix".utf8) }
         var previousInstaller: Data { Data("legacy".utf8) + msi + Data("suffix".utf8) }
 

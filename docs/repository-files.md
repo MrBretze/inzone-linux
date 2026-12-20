@@ -73,8 +73,10 @@ and `forky` amd64 packages. Sony asset preparation remains a separate user step.
 
 ## Asset preparation
 
-Extraction uses an installed `7zz` or `7z`. It statically extracts HRTF
-filters and model correction filters, then reads the ten-band EQ tables and
+Extraction needs no external tools. Built-in readers take `Data1.cab` out of
+the MSI compound file (`CompoundFile`), unpack its MSZIP folders (`Cabinet`,
+`Inflate`), and statically extract HRTF filters and model correction filters.
+The extractor then reads the ten-band EQ tables and
 preset gains from the `inzonehub.dll` metadata and IL with a built-in ECMA-335
 reader (`ManagedAssembly`). No .NET runtime or decompiler is needed, and no
 managed code is executed. The prepared assets and retained payloads are staged before publication.
