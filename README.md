@@ -52,7 +52,6 @@ Sony account and cloud functions are outside the project scope. Firmware support
   - `build-essential` (`make`, C compiler, and linker)
   - `ladspa-sdk` (LADSPA C headers)
   - `7zip` (`7z` or `7zz`)
-  - `.NET 10 SDK` (for running ILSpy during asset extraction from official installer)
 
 > **Note**: Neither the Swift toolchain nor .NET is required for daily operation after installation. CLI binaries are statically linked against the Swift standard library, and the DSP plugin is compiled using Embedded Swift for minimal, standalone execution.
 

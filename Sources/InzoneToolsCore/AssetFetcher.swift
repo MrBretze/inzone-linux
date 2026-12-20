@@ -60,7 +60,9 @@ public struct AssetFetcher: Sendable {
         guard let sevenZip = executable("7zz") ?? executable("7z") else {
             throw InzoneError.message("Install 7-Zip (7zz or 7z) before extracting assets.")
         }
-        let decompiler = try prepareDecompiler(options.decompiler ?? options.repository.appendingPathComponent("tools/ilspycmd"))
+        // EQ tables and presets are read from the managed assembly's metadata and IL. ILSpy is only
+        // used when explicitly requested to produce decompiled sources for reverse-engineering review.
+        let decompiler = try options.decompiler.map(prepareDecompiler)
         try prepare(installer: installer, metadata: metadata, sevenZip: sevenZip, decompiler: decompiler)
     }
 
@@ -217,9 +219,9 @@ public struct AssetFetcher: Sendable {
         return path
     }
 
-    func prepare(installer: URL, metadata: InstallerMetadata, sevenZip: URL, decompiler: URL) throws {
+    func prepare(installer: URL, metadata: InstallerMetadata, sevenZip: URL, decompiler: URL?) throws {
         try Self.rejectVendorUpdaterExecutable(sevenZip)
-        try Self.rejectVendorUpdaterExecutable(decompiler)
+        if let decompiler { try Self.rejectVendorUpdaterExecutable(decompiler) }
         let manager = FileManager.default
         let analysis = options.repository.appendingPathComponent("analysis")
         try manager.createDirectory(at: analysis, withIntermediateDirectories: true)
@@ -238,27 +240,32 @@ public struct AssetFetcher: Sendable {
         for (name, pin) in metadata.payload {
             try Self.verify(payload.appendingPathComponent(name), matching: [pin])
         }
-        let decompiled = stage.appendingPathComponent("decompiled")
-        try manager.createDirectory(at: decompiled, withIntermediateDirectories: false)
-        for target in AssetExport.managedSourceTargets {
-            let type = target.typeName
-            print("Extracting " + (type.split(separator: ".").last.map(String.init) ?? type) + "...")
-            let content = try runVerifiedDecompiler(
-                decompiler,
-                arguments: ["--disable-updatecheck", "-t", type,
-                            payload.appendingPathComponent("inzonehub.dll").path],
-                timeout: 180
-            )
-            try Data(content.utf8).write(to: decompiled.appendingPathComponent(type + ".decompiled.cs"))
+        var decompiled: URL?
+        if let decompiler {
+            let directory = stage.appendingPathComponent("decompiled")
+            try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+            for target in AssetExport.managedSourceTargets {
+                let type = target.typeName
+                print("Decompiling " + (type.split(separator: ".").last.map(String.init) ?? type) + "...")
+                let content = try runVerifiedDecompiler(
+                    decompiler,
+                    arguments: ["--disable-updatecheck", "-t", type,
+                                payload.appendingPathComponent("inzonehub.dll").path],
+                    timeout: 180
+                )
+                try Data(content.utf8).write(to: directory.appendingPathComponent(type + ".decompiled.cs"))
+            }
+            decompiled = directory
         }
+        print("Reading Sony EQ tables and presets from managed metadata...")
         let assets = stage.appendingPathComponent("assets")
         try FilterBank.export(payload: payload, destination: assets)
-        try AssetExport.equalizerTables(payload: payload, decompiled: decompiled, destination: assets)
-        try AssetExport.presets(payload: payload, decompiled: decompiled, destination: assets)
+        try AssetExport.equalizerTables(payload: payload, destination: assets)
+        try AssetExport.presets(payload: payload, destination: assets)
         let inventory = stage.appendingPathComponent("reverse-engineering-inventory.json")
         try AssetExport.reverseEngineeringInventory(
             payload: payload, decompiled: decompiled,
-            decompilerVersion: Self.decompilerVersion, destination: inventory
+            decompilerVersion: decompiled == nil ? nil : Self.decompilerVersion, destination: inventory
         )
 
         // Publication starts only after all extraction and transformation steps succeed.
@@ -266,12 +273,15 @@ public struct AssetFetcher: Sendable {
             sourceDirectory: payload, destinationDirectory: analysis.appendingPathComponent("payload"),
             names: Array(metadata.payload.keys)
         )
-        for source in try manager.contentsOfDirectory(at: decompiled, includingPropertiesForKeys: nil).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            try Self.publishFile(source, destination: analysis.appendingPathComponent("decompiled/" + source.lastPathComponent))
+        if let decompiled {
+            for source in try manager.contentsOfDirectory(at: decompiled, includingPropertiesForKeys: nil).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                try Self.publishFile(source, destination: analysis.appendingPathComponent("decompiled/" + source.lastPathComponent))
+            }
         }
         try Self.publishFile(inventory, destination: analysis.appendingPathComponent("reverse-engineering-inventory.json"))
         try Self.publishGeneratedDirectory(assets, destination: options.repository.appendingPathComponent("assets"))
-        print("Ready: analysis/payload, analysis/decompiled, analysis/reverse-engineering-inventory.json, assets (all ignored by Git).")
+        print("Ready: analysis/payload, " + (decompiled == nil ? "" : "analysis/decompiled, ")
+              + "analysis/reverse-engineering-inventory.json, assets (all ignored by Git).")
     }
 
     static func extractMSI(installer: URL, destination: URL, offset: UInt64, size: Int64) throws {

@@ -89,6 +89,12 @@ public enum AssetExport {
     private static let presetNames = ["FLAT", "FPS1", "FPS2", "FPS3", "IMMERSION_FLAT", "BASS_BOOST", "MUSIC_VIDEO"]
     private static let equalizerFields = ["31_5Hz", "63Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz"]
 
+    /// Reads the EQ tables from the managed assembly's IL without decompiling it.
+    public static func equalizerTables(payload: URL, destination: URL) throws {
+        let assembly = try ManagedAssembly(contentsOf: payload.appendingPathComponent("inzonehub.dll"))
+        try writeEqualizerTables(ManagedAssetReader.equalizerTables(assembly), payload: payload, destination: destination)
+    }
+
     public static func equalizerTables(payload: URL, decompiled: URL, destination: URL) throws {
         let source = try readText(decompiled.appendingPathComponent(equalizerSourceType + ".decompiled.cs"))
         let expression = #"decimal\[,] Table(\w+) = new decimal\[25, 7\]\s*\{(.*?)\n\s*\};"#
@@ -105,12 +111,18 @@ public enum AssetExport {
                     return value
                 }
             }
-            guard rows.count == 25, rows.enumerated().allSatisfy({ index, row in
-                row.count == 7 && row[0] == Double(12 - index)
-            }) else { throw InzoneError.message("Unexpected Sony EQ table: \(name) must contain 25 ordered seven-column rows.") }
             guard tables.updateValue(rows, forKey: name) == nil else {
                 throw InzoneError.message("Unexpected duplicate Sony EQ table: \(name).")
             }
+        }
+        try writeEqualizerTables(tables, payload: payload, destination: destination)
+    }
+
+    private static func writeEqualizerTables(_ tables: [String: [[Double]]], payload: URL, destination: URL) throws {
+        for (name, rows) in tables {
+            guard rows.count == 25, rows.enumerated().allSatisfy({ index, row in
+                row.count == 7 && row[0] == Double(12 - index)
+            }) else { throw InzoneError.message("Unexpected Sony EQ table: \(name) must contain 25 ordered seven-column rows.") }
         }
         guard tables.count == 10 else { throw InzoneError.message("Expected ten Sony EQ bands.") }
         let result: [String: Any] = [
@@ -121,9 +133,24 @@ public enum AssetExport {
         try write(result, name: "sony-eq-tables.json", destination: destination)
     }
 
+    /// Reads the preset gains from the managed assembly's IL without decompiling it.
+    public static func presets(payload: URL, destination: URL) throws {
+        let assembly = try ManagedAssembly(contentsOf: payload.appendingPathComponent("inzonehub.dll"))
+        let cases = try ManagedAssetReader.presetGains(assembly)
+        let gains = try Dictionary(uniqueKeysWithValues: presetNames.map { name -> (String, [Int]) in
+            (name, try equalizerFields.map { field in
+                guard let gain = cases[name]?["EQGain_" + field] else {
+                    throw InzoneError.message("Missing integer EQ gain for \(name): \(field).")
+                }
+                return gain
+            })
+        })
+        try writePresets(gains, payload: payload, destination: destination)
+    }
+
     public static func presets(payload: URL, decompiled: URL, destination: URL) throws {
         let source = try readText(decompiled.appendingPathComponent(presetSourceType + ".decompiled.cs"))
-        var presets = [String: [String: Any]]()
+        var gainsByPreset = [String: [Int]]()
         for name in presetNames {
             let marker = "case EQ_PRESET." + name + ":"
             guard let range = source.range(of: marker, options: .backwards),
@@ -137,6 +164,18 @@ public enum AssetExport {
                     throw InzoneError.message("Missing integer EQ gain for \(name): \(field).")
                 }
                 return gain
+            }
+            gainsByPreset[name] = gains
+        }
+        try writePresets(gainsByPreset, payload: payload, destination: destination)
+    }
+
+    private static func writePresets(_ gainsByPreset: [String: [Int]], payload: URL, destination: URL) throws {
+        var presets = [String: [String: Any]]()
+        for name in presetNames {
+            guard let gains = gainsByPreset[name], gains.count == equalizerFields.count,
+                  gains.allSatisfy({ (-12...12).contains($0) }) else {
+                throw InzoneError.message("Missing or invalid Sony preset gains: \(name).")
             }
             presets[name.lowercased()] = [
                 "eq": gains,
@@ -178,9 +217,16 @@ public enum AssetExport {
     }
 
     public static func reverseEngineeringInventory(
-        payload: URL, decompiled: URL, decompilerVersion: String, destination: URL
+        payload: URL, decompiled: URL?, decompilerVersion: String?, destination: URL
     ) throws {
+        let assembly = decompiled == nil ? try ManagedAssembly(contentsOf: payload.appendingPathComponent("inzonehub.dll")) : nil
         let managedSources = try managedSourceTargets.map { target -> [String: Any] in
+            guard let decompiled else {
+                // Without decompiled sources, record that each reviewed type is present in the assembly.
+                let parts = target.typeName.split(separator: ".")
+                _ = try assembly!.typeDef(namespace: parts.dropLast().joined(separator: "."), name: String(parts.last!))
+                return ["feature_area": target.featureArea, "type": target.typeName]
+            }
             let name = target.typeName + ".decompiled.cs"
             let file = decompiled.appendingPathComponent(name)
             let artifact = try regularFileArtifact(file, description: "decompiled source")
@@ -213,8 +259,7 @@ public enum AssetExport {
                 "size": artifact.size,
             ]
         }
-        let result: [String: Any] = [
-            "decompiler": ["name": "ilspycmd", "version": decompilerVersion],
+        var result: [String: Any] = [
             "firmware_artifacts": firmwareArtifacts,
             "firmware_policy": "version-query-and-static-catalog-only",
             "managed_sources": managedSources,
@@ -222,6 +267,11 @@ public enum AssetExport {
             "scope": "implemented-non-account-features",
             "source_artifacts": sourceArtifacts,
         ]
+        if let decompilerVersion, decompiled != nil {
+            result["decompiler"] = ["name": "ilspycmd", "version": decompilerVersion]
+        } else {
+            result["extractor"] = ["name": "inzone-managed-reader", "version": 1]
+        }
         try write(result, to: destination)
     }
 

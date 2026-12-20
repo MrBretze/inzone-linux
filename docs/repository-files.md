@@ -73,13 +73,16 @@ and `forky` amd64 packages. Sony asset preparation remains a separate user step.
 
 ## Asset preparation
 
-Extraction uses an installed `7zz` or `7z` and a pinned ILSpy version. It
-statically extracts HRTF filters, model correction filters, and ten-band EQ
-tables. The prepared assets and retained payloads are staged before publication.
+Extraction uses an installed `7zz` or `7z`. It statically extracts HRTF
+filters and model correction filters, then reads the ten-band EQ tables and
+preset gains from the `inzonehub.dll` metadata and IL with a built-in ECMA-335
+reader (`ManagedAssembly`). No .NET runtime or decompiler is needed, and no
+managed code is executed. The prepared assets and retained payloads are staged before publication.
 Directory exchanges publish the completed data only after every transformation
 succeeds. Known updater payload names are removed from the retained set.
 
-A supplied `--ilspycmd` must be a regular ELF64 executable for the host
+`--ilspycmd` is optional and only writes decompiled sources to
+`analysis/decompiled/` for reverse-engineering review. It must be a regular ELF64 executable for the host
 architecture with an executable `PT_LOAD` segment. The extractor rejects PE
 files and runs the validated open inode through
 `/proc/<parent-pid>/fd/<descriptor>`. Replacing the source pathname after

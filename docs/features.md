@@ -93,7 +93,7 @@ generic controls, so they are not part of the H9 II feature matrix above.
 |---|---|---|
 | **Terminal UI (TUI)** | SwiftTUI Interface | Arrow-key profile switching, 10-band EQ editor, hardware control dialog, personalization import, and mic loopback test |
 | **CLI Controller** | `inzone-profile` | Profile CRUD, DSP settings, Windows collection exchange, personalization lifecycle, device status/control, and automation commands |
-| **Asset Extraction Tool** | `inzone-tools fetch / assets` | Installer SHA-256 verification, MSI/CAB static extraction, selected ILSpy decompilation, reverse-engineering inventory generation, and audio coefficient generation |
+| **Asset Extraction Tool** | `inzone-tools fetch / assets` | Installer SHA-256 verification, MSI/CAB static extraction, managed metadata and IL reading (optional ILSpy decompilation for review), reverse-engineering inventory generation, and audio coefficient generation |
 | **Diagnostics & Verification** | `inzone-tools diagnose-*` | PipeWire impulse response measurements, LADSPA numerical accuracy verification, and session routing diagnostics |
 
 ---

@@ -100,8 +100,8 @@ DSP plugin and the headset USB access rule. If either needs repair, choose
 to request administrator authentication. Cancelling leaves the repair available
 to retry. [Polkit authentication agents](https://www.freedesktop.org/software/polkit/docs/latest/pkexec.1.html)
 
-Extraction requires 7-Zip and .NET 10. The first extraction can obtain the pinned
-ILSpy tool from NuGet. When setup detects existing INZONE assets or managed
+Extraction requires 7-Zip. EQ tables and presets are read directly from the
+installer's managed metadata, so .NET is not required. When setup detects existing INZONE assets or managed
 configuration, **Cancel** returns to the file selection and **Force update**
 refreshes those files while preserving saved sound profiles. The installer
 backs up replaced files under `~/.local/state/inzone-linux/backups/`. Apply a
