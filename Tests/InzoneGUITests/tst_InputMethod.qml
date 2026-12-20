@@ -18,6 +18,7 @@ TestCase {
         property string bundleStage: "none"
         property string bundleDetail: ""
         property string bundleVersion: ""
+        property bool bundleManaged: false
         property bool openSetupOnStart: false
         function checkSystemFiles() {}
         property bool connected: true

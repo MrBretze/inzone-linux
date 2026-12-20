@@ -73,11 +73,14 @@ public final class GuiModel {
     public var bundleStage: String = "none"
     public var bundleDetail: String = ""
     public var bundleVersion: String = ""
+    /// Gear Lever or another AppImage manager starts this AppImage and owns its menu entry and updates.
+    public var bundleManaged: Bool = false
     public var openSetupOnStart: Bool = false
     private let setup = DesktopSetup()
     private let bundle = DesktopBundle()
     private var bundleContext = DesktopBundle.context()
     private var bundleWasFresh = false
+    private var bundleAutomatic = false
     private let systemRepair = DesktopSystemRepair()
     private let worker = DesktopWorker()
     private var connectionError = false
@@ -85,7 +88,12 @@ public final class GuiModel {
     public init() {
         bundleStage = bundleContext.stage
         bundleVersion = bundleContext.bundleVersion ?? ""
+        bundleManaged = bundleContext.managedAppImage
         openSetupOnStart = CommandLine.arguments.contains("--open-setup")
+        if bundleContext.updatesAutomatically {
+            bundleAutomatic = true
+            installBundle()
+        }
     }
 
     public func installBundle() {
@@ -184,6 +192,11 @@ public final class GuiModel {
             bundleContext = DesktopBundle.context()
             bundleDetail = result.detail
             bundleStage = result.stage
+            if bundleAutomatic {
+                bundleAutomatic = false
+                if result.stage == "done" { notice = "INZONE was updated to \(bundleVersion)." }
+                else { errorMessage = "The automatic update stopped: \(result.detail)" }
+            }
         }
         if let result = systemRepair.result() {
             systemRepairStage = result.stage

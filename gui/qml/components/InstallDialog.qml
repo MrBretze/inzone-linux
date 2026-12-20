@@ -14,6 +14,7 @@ Dialog {
     readonly property string stage: app.backend.bundleStage
     readonly property bool running: stage === "running"
     readonly property bool updating: stage === "update" || (stage === "error" && wasUpdate)
+    readonly property bool managed: app.backend.bundleManaged
     property bool wasUpdate: false
     title: stage === "done" ? "INZONE is installed"
         : updating ? "Update INZONE " + app.backend.bundleVersion : "Install INZONE on this computer"
@@ -34,6 +35,8 @@ Dialog {
             visible: dialog.stage !== "done"
             text: dialog.updating
                 ? "A different version of INZONE is installed for your user. Replace it with this one? Your profiles and audio setup are kept."
+                : dialog.managed
+                ? "Your AppImage manager keeps this AppImage in the applications menu and up to date. Install the headset service for your user so it starts automatically."
                 : "INZONE is running from a portable copy. Install it for your user to add it to the applications menu and start the headset service automatically."
         }
         Label {
@@ -65,6 +68,7 @@ Dialog {
             ActionButton {
                 objectName: "dismissInstallButton"; theme: dialog.app.theme
                 text: dialog.stage === "done" ? "Close" : "Not now"
+                visible: !(dialog.stage === "done" && dialog.managed && !dialog.wasUpdate)
                 enabled: !dialog.running; onClicked: dialog.close()
             }
             ActionButton {
@@ -76,9 +80,16 @@ Dialog {
             }
             ActionButton {
                 objectName: "openInstalledButton"; theme: dialog.app.theme; primary: true
-                visible: dialog.stage === "done"
+                visible: dialog.stage === "done" && !dialog.managed
                 text: "Open installed INZONE"
                 onClicked: { if (dialog.app.backend.launchInstalled()) Qt.quit(); }
+            }
+            ActionButton {
+                objectName: "setupAfterInstallButton"; theme: dialog.app.theme; primary: true
+                // A managed AppImage stays the application: continue here instead of opening the installed copy.
+                visible: dialog.stage === "done" && dialog.managed && !dialog.wasUpdate
+                text: "Set up headset"
+                onClicked: { dialog.close(); dialog.app.openSetup(); }
             }
         }
     }

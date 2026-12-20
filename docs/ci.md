@@ -118,12 +118,12 @@ sets the build part of the bundle version.
 | Job | Steps |
 | --- | --- |
 | `Tarball x86_64` | Builds the free DSP plugin, runs `AudioStackRequirementsTests`, `SupportTests`, `DeviceTests`, `BundleInstallerTests`, and `PackagedSetupTests`, then builds the tarball with `make bundle`. The tests run only here because the formats share the same sources. |
-| `AppImage x86_64` | Downloads appimagetool 1.9.1 with a pinned SHA-256 and builds the AppImage with `make bundle`. |
+| `AppImage x86_64` | Downloads appimagetool 1.9.1 with a pinned SHA-256, installs `zsync`, and builds the AppImage with `make bundle`. It embeds `gh-releases-zsync` update information for the repository that runs the workflow, so AppImage managers such as Gear Lever find later releases. |
 
 | Artifact | Contents | Retention |
 | --- | --- | --- |
 | `inzone-linux-rpm-x86_64` | RPM and `SHA256SUMS` | 14 days |
-| `inzone-linux-appimage-x86_64` | AppImage and `SHA256SUMS` | 14 days |
+| `inzone-linux-appimage-x86_64` | AppImage, its `.zsync` file, and `SHA256SUMS` | 14 days |
 | `inzone-linux-tarball-x86_64` | Tarball and `SHA256SUMS` | 14 days |
 | `rpm-diagnostics`, `appimage-diagnostics`, `tarball-diagnostics` | Build, test, and Fedora installation logs | 14 days |
 
@@ -134,7 +134,7 @@ smoke-tested on openSUSE Tumbleweed locally; CI covers Fedora only.
 
 Pushing a tag that starts with `v`, for example `v0.1.0`, runs the `release`
 job after the Debian and portable jobs all succeed. It downloads their
-artifacts and publishes a GitHub release with the AppImage, tarball, RPM, both
+artifacts and publishes a GitHub release with the AppImage and its `.zsync` file, tarball, RPM, both
 `.deb` files, a combined `SHA256SUMS`, and generated notes. A tag with a hyphen,
 such as `v0.2.0-rc1`, publishes a prerelease. Only this job has write access to
 repository contents.

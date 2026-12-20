@@ -52,10 +52,13 @@ final class BundleInstallerTests: XCTestCase {
         }
 
         func installer(
-            _ bundle: URL, runner: Recorder, restartAudio: Bool = false, effectiveUserID: uid_t = Glibc.geteuid()
+            _ bundle: URL, runner: Recorder, restartAudio: Bool = false, desktopEntry: Bool = true,
+            effectiveUserID: uid_t = Glibc.geteuid()
         ) -> BundleInstaller {
             BundleInstaller(
-                options: BundleInstallOptions(bundle: bundle, home: home, restartAudio: restartAudio),
+                options: BundleInstallOptions(
+                    bundle: bundle, home: home, restartAudio: restartAudio, desktopEntry: desktopEntry
+                ),
                 runner: runner, effectiveUserID: effectiveUserID, runtimeHome: home, activatesSession: true
             )
         }
@@ -168,6 +171,44 @@ final class BundleInstallerTests: XCTestCase {
                 try Data(contentsOf: backup.appendingPathComponent(".local/share/applications/dev.zeroday0619.desktop")), oldDesktop
             )
             XCTAssertNotNil(try? fixture.link(".local/bin/inzone-profile"))
+        }
+    }
+
+    func testWithoutDesktopEntryLeavesTheMenuToTheAppImageManager() throws {
+        try withFixture { fixture in
+            let desktop = ".local/share/applications/dev.zeroday0619.desktop"
+            let icon = ".local/share/icons/hicolor/scalable/apps/dev.zeroday0619.svg"
+            let manager = FileManager.default
+            try fixture.installer(try fixture.bundle(version: "0.1.0"), runner: Recorder()).run()
+            XCTAssertTrue(manager.fileExists(atPath: fixture.home.appendingPathComponent(desktop).path))
+
+            let result = try fixture.installer(
+                try fixture.bundle(version: "0.2.0"), runner: Recorder(), desktopEntry: false
+            ).run()
+            XCTAssertEqual(Set(result.changedFiles).intersection([desktop, icon]), [desktop, icon])
+            XCTAssertFalse(manager.fileExists(atPath: fixture.home.appendingPathComponent(desktop).path))
+            XCTAssertFalse(manager.fileExists(atPath: fixture.home.appendingPathComponent(icon).path))
+            let backup = try XCTUnwrap(result.backup)
+            XCTAssertTrue(manager.fileExists(atPath: backup.appendingPathComponent(desktop).path))
+            let current = BundleLayout.current(home: fixture.home)
+            for name in BundleLayout.launchers {
+                XCTAssertEqual(try fixture.link(".local/bin/\(name)"), current.appendingPathComponent("bin/\(name)").path)
+            }
+            XCTAssertTrue(manager.fileExists(atPath: fixture.home.appendingPathComponent(".local/share/dbus-1/services/dev.zeroday0619.service").path))
+        }
+    }
+
+    func testWithoutDesktopEntryKeepsEntriesWrittenByOthers() throws {
+        try withFixture { fixture in
+            let applications = fixture.home.appendingPathComponent(".local/share/applications")
+            try FileManager.default.createDirectory(at: applications, withIntermediateDirectories: true)
+            let other = Data("[Desktop Entry]\nExec=/var/home/user/.local/bin/inzone-control\n".utf8)
+            try other.write(to: applications.appendingPathComponent("dev.zeroday0619.desktop"))
+            let result = try fixture.installer(
+                try fixture.bundle(version: "0.1.0"), runner: Recorder(), desktopEntry: false
+            ).run()
+            XCTAssertFalse(result.changedFiles.contains(".local/share/applications/dev.zeroday0619.desktop"))
+            XCTAssertEqual(try Data(contentsOf: applications.appendingPathComponent("dev.zeroday0619.desktop")), other)
         }
     }
 

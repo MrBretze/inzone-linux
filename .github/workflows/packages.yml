@@ -327,7 +327,13 @@ jobs:
             ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 \
             "$tool" | sha256sum --check
           chmod 755 "$tool"
-          printf 'APPIMAGETOOL=%s\n' "$tool" >> "$GITHUB_ENV"
+          # zsyncmake writes the .zsync file that AppImage updaters such as Gear Lever look up.
+          sudo apt-get install --yes --no-install-recommends zsync
+          {
+            printf 'APPIMAGETOOL=%s\n' "$tool"
+            printf 'APPIMAGE_UPDATE_INFORMATION=gh-releases-zsync|%s|%s|latest|inzone-linux-*-x86_64.AppImage.zsync\n' \
+              "$GITHUB_REPOSITORY_OWNER" "${GITHUB_REPOSITORY#*/}"
+          } >> "$GITHUB_ENV"
 
       # The three formats share the same sources, so the tests run once, in the tarball job.
       - name: Run audio and bundle tests
@@ -348,7 +354,7 @@ jobs:
             BUNDLE_OUTPUT="$RUNNER_TEMP/bundle-output" 2>&1 | tee "$LOG_DIRECTORY/bundle.log"
           mkdir -p "$DIST_DIRECTORY"
           if [[ $FORMAT == appimage ]]; then
-            cp "$RUNNER_TEMP"/bundle-output/*.AppImage "$DIST_DIRECTORY/"
+            cp "$RUNNER_TEMP"/bundle-output/*.AppImage "$RUNNER_TEMP"/bundle-output/*.AppImage.zsync "$DIST_DIRECTORY/"
           else
             cp "$RUNNER_TEMP"/bundle-output/*.tar.gz "$DIST_DIRECTORY/"
           fi
@@ -395,7 +401,7 @@ jobs:
       - name: Collect release files
         run: |
           mkdir "$RUNNER_TEMP/release"
-          find "$RUNNER_TEMP/artifacts" -type f \( -name '*.AppImage' -o -name '*.tar.gz' -o -name '*.rpm' -o -name '*.deb' \) \
+          find "$RUNNER_TEMP/artifacts" -type f \( -name '*.AppImage' -o -name '*.AppImage.zsync' -o -name '*.tar.gz' -o -name '*.rpm' -o -name '*.deb' \) \
             -exec cp -t "$RUNNER_TEMP/release" {} +
           cd "$RUNNER_TEMP/release"
           sha256sum -- * > SHA256SUMS

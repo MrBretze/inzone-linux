@@ -139,6 +139,7 @@ ApplicationWindow {
         backend.refresh();
         if (!offerInstallation() && backend.openSetupOnStart) setupDialog.open();
     }
+    function openSetup() { setupDialog.open(); }
     function offerInstallation() {
         if (backend.bundleStage !== "available" && backend.bundleStage !== "update") return false;
         installDialog.open();

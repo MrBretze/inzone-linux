@@ -70,9 +70,9 @@ def project_version(stamp: str | None = None) -> str:
     return match[1] + "+" + ".".join(metadata)
 
 
-def run(*arguments: str | Path, environment: dict[str, str] | None = None) -> None:
+def run(*arguments: str | Path, environment: dict[str, str] | None = None, cwd: Path | None = None) -> None:
     print("+", " ".join(str(argument) for argument in arguments), flush=True)
-    subprocess.run([str(argument) for argument in arguments], check=True, env=environment)
+    subprocess.run([str(argument) for argument in arguments], check=True, env=environment, cwd=cwd)
 
 
 def smoke_test(appdir: Path) -> None:
@@ -157,7 +157,8 @@ def build(arguments: argparse.Namespace) -> list[Path]:
         raise ValueError(f"Invalid bundle version: {version}")
     architecture = platform.machine()
     # File names carry only the release; the unique build version lives in bundle.json.
-    name = f"inzone-linux-{version.split('+', 1)[0]}-{architecture}"
+    release = version.split("+", 1)[0]
+    name = f"inzone-linux-{release}-{architecture}"
     output = arguments.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     appdir = output / name
@@ -182,7 +183,11 @@ def build(arguments: argparse.Namespace) -> list[Path]:
 
     (appdir / "AppRun").write_text(APP_RUN)
     (appdir / "AppRun").chmod(0o755)
-    shutil.copyfile(usr / "share/applications/dev.zeroday0619.desktop", appdir / "dev.zeroday0619.desktop")
+    # AppImage managers such as Gear Lever show X-AppImage-Version; the full build version stays in bundle.json.
+    desktop = (usr / "share/applications/dev.zeroday0619.desktop").read_text()
+    if "X-AppImage-Version=" not in desktop:
+        desktop = desktop.replace("[Desktop Entry]\n", f"[Desktop Entry]\nX-AppImage-Version={release}\n", 1)
+    (appdir / "dev.zeroday0619.desktop").write_text(desktop)
     shutil.copyfile(usr / "share/icons/hicolor/scalable/apps/dev.zeroday0619.svg", appdir / "dev.zeroday0619.svg")
     (appdir / ".DirIcon").symlink_to("dev.zeroday0619.svg")
     (appdir / "inzone-gui").symlink_to("usr/bin/inzone-gui")
@@ -198,8 +203,15 @@ def build(arguments: argparse.Namespace) -> list[Path]:
     if arguments.appimagetool:
         image = output / f"{name}.AppImage"
         environment = dict(os.environ, ARCH=architecture, APPIMAGE_EXTRACT_AND_RUN="1")
-        run(arguments.appimagetool, "--no-appstream", appdir, image, environment=environment)
+        update = ["--updateinformation", arguments.update_information] if arguments.update_information else []
+        # appimagetool writes the .zsync file into its working directory.
+        run(arguments.appimagetool, "--no-appstream", *update, appdir, image, environment=environment, cwd=output)
         artifacts.append(image)
+        if arguments.update_information:
+            zsync = output / f"{image.name}.zsync"
+            if not zsync.is_file():
+                raise RuntimeError(f"appimagetool did not write {zsync.name}")
+            artifacts.append(zsync)
     return artifacts
 
 
@@ -212,11 +224,19 @@ def main() -> int:
     parser.add_argument("--version", help="Bundle version; defaults to <project>+g<commit>[.dirty].b<UTC build time>")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--appimagetool", help="appimagetool executable; omit to build only the tarball")
+    parser.add_argument("--update-information",
+                        help="AppImage update information, e.g. gh-releases-zsync|OWNER|REPO|latest|"
+                             "inzone-linux-*-x86_64.AppImage.zsync; also writes the .zsync file")
     parser.add_argument("--skip-smoke-test", action="store_true")
     arguments = parser.parse_args()
     # appimagetool needs file(1); fail before the long build instead of after it.
     if arguments.appimagetool and not shutil.which("file"):
         parser.error("appimagetool requires the file command; install it or build the AppImage on another host.")
+    if arguments.update_information:
+        if not arguments.appimagetool:
+            parser.error("--update-information needs --appimagetool.")
+        if not shutil.which("zsyncmake"):
+            parser.error("--update-information needs zsyncmake (package zsync) to write the .zsync file.")
     try:
         artifacts = build(arguments)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -36,9 +36,10 @@ struct InzoneToolsCommand {
       --download obtains and extracts the pinned assets.
       Setup does not restart audio or replace a user-installed CLI.
     install-bundle      Install this portable bundle for the desktop user under ~/.local (no root)
-      --bundle DIRECTORY --home DIRECTORY --restart-audio
+      --bundle DIRECTORY --home DIRECTORY --restart-audio --no-desktop-entry
       Adds launchers, the menu entry, D-Bus activation, the control unit and a PipeWire LADSPA_PATH drop-in.
       --restart-audio restarts PipeWire when the LADSPA_PATH drop-in changed.
+      --no-desktop-entry leaves the menu entry to an AppImage manager such as Gear Lever.
     install-udev-rule   Install the headset udev rule through pkexec (one administrator prompt)
       --check prints installed or missing without changing anything.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
@@ -162,11 +163,12 @@ struct InzoneToolsCommand {
                 print("Warning: " + problem)
             }
         case "install-bundle":
-            try options.validate(values: ["home", "bundle"], switches: ["restart-audio"])
+            try options.validate(values: ["home", "bundle"], switches: ["restart-audio", "no-desktop-entry"])
             let bundle = options.url("bundle") ?? executable.deletingLastPathComponent().deletingLastPathComponent()
             let result = try BundleInstaller(
                 options: BundleInstallOptions(
-                    bundle: bundle, home: paths.home, restartAudio: options.switches.contains("restart-audio")
+                    bundle: bundle, home: paths.home, restartAudio: options.switches.contains("restart-audio"),
+                    desktopEntry: !options.switches.contains("no-desktop-entry")
                 ),
                 activatesSession: shouldRefreshInstalledAudioServices(paths: paths)
             ).run()
@@ -357,7 +359,7 @@ struct ToolArguments {
                 guard values[key] == nil && !switches.contains(key) else {
                     throw InzoneError.message("Duplicate option: --\(key).")
                 }
-                if ["offline", "download-only", "download", "auto", "force", "restart-audio", "check"].contains(key), parts.count == 1 { switches.insert(key) }
+                if ["offline", "download-only", "download", "auto", "force", "restart-audio", "no-desktop-entry", "check"].contains(key), parts.count == 1 { switches.insert(key) }
                 else if parts.count == 2 { values[key] = String(parts[1]) }
                 else {
                     index += 1

@@ -52,11 +52,15 @@ public struct BundleInstallOptions: Sendable {
     public let bundle: URL
     public let home: URL
     public let restartAudio: Bool
+    /// False when an AppImage manager such as Gear Lever owns the menu entry: the installer then
+    /// writes none and removes the one an earlier installation of the bundle added.
+    public let desktopEntry: Bool
 
-    public init(bundle: URL, home: URL, restartAudio: Bool = false) {
+    public init(bundle: URL, home: URL, restartAudio: Bool = false, desktopEntry: Bool = true) {
         self.bundle = bundle
         self.home = home
         self.restartAudio = restartAudio
+        self.desktopEntry = desktopEntry
     }
 }
 
@@ -314,7 +318,8 @@ public struct BundleInstaller {
 
     private func writeIntegration(home: URL, installed: URL) throws -> IntegrationOutcome {
         let bin = installed.appendingPathComponent("bin")
-        var files: [(String, Content)] = BundleLayout.launchers.map {
+        // nil content removes the file.
+        var files: [(String, Content?)] = BundleLayout.launchers.map {
             (".local/bin/\($0)", .link(bin.appendingPathComponent($0).path))
         }
         let service = bin.appendingPathComponent("inzone-service")
@@ -341,14 +346,20 @@ public struct BundleInstaller {
         WantedBy=default.target
 
         """.utf8), permissions: 0o644)))
-        let desktop = try String(contentsOf: installed.appendingPathComponent(BundleLayout.desktopEntry), encoding: .utf8)
-        files.append((".local/share/applications/dev.zeroday0619.desktop", .file(
-            Data(try Self.desktopEntry(desktop, executable: bin.appendingPathComponent("inzone-gui")).utf8),
-            permissions: 0o644
-        )))
-        files.append((".local/share/icons/hicolor/scalable/apps/dev.zeroday0619.svg", .file(
-            try Data(contentsOf: installed.appendingPathComponent(BundleLayout.icon)), permissions: 0o644
-        )))
+        let desktopPath = ".local/share/applications/dev.zeroday0619.desktop"
+        let iconPath = ".local/share/icons/hicolor/scalable/apps/dev.zeroday0619.svg"
+        if options.desktopEntry {
+            let desktop = try String(contentsOf: installed.appendingPathComponent(BundleLayout.desktopEntry), encoding: .utf8)
+            files.append((desktopPath, .file(
+                Data(try Self.desktopEntry(desktop, executable: bin.appendingPathComponent("inzone-gui")).utf8),
+                permissions: 0o644
+            )))
+            files.append((iconPath, .file(
+                try Data(contentsOf: installed.appendingPathComponent(BundleLayout.icon)), permissions: 0o644
+            )))
+        } else if Self.isBundleDesktopEntry(home.appendingPathComponent(desktopPath), home: home) {
+            files += [(desktopPath, nil), (iconPath, nil)]
+        }
         let dropIn = Data(Self.ladspaDropIn().utf8)
         files += Self.ladspaDropIns.map { ($0, .file(dropIn, permissions: 0o644)) }
 
@@ -369,7 +380,8 @@ public struct BundleInstaller {
                     try Self.place(existing, at: root.appendingPathComponent(relative))
                 }
                 restorations.append((destination, existing))
-                try Self.place(content, at: destination)
+                if let content { try Self.place(content, at: destination) }
+                else { try manager.removeItem(at: destination) }
                 changed.append(relative)
             }
         } catch {
@@ -416,6 +428,17 @@ public struct BundleInstaller {
                 _ = Glibc.unlink(temporary.path)
                 throw InzoneError.message("Cannot replace \(destination.path): \(reason).")
             }
+        }
+    }
+
+    /// True for a regular desktop entry whose Exec starts an installed bundle; entries written by
+    /// other installers or by the user are never removed.
+    static func isBundleDesktopEntry(_ url: URL, home: URL) -> Bool {
+        guard case let .file(data, _)? = try? currentContent(at: url),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        let root = BundleLayout.installRoot(home: home).path + "/"
+        return text.split(separator: "\n").contains {
+            $0.hasPrefix("Exec=\(root)") || $0.hasPrefix("Exec=\"\(root)")
         }
     }
 

@@ -10,6 +10,9 @@ final class DesktopBundle {
         let installedVersion: String?
         let installRoot: URL
         let runningFromInstalledCopy: Bool
+        /// An AppImage manager such as Gear Lever (or AppImageLauncher) owns the menu entry and the
+        /// updates: it starts the AppImage with DESKTOPINTEGRATION set.
+        var managedAppImage = false
 
         /// none: package or source install; installed: nothing to do; available/update: offer installation.
         var stage: String {
@@ -19,6 +22,12 @@ final class DesktopBundle {
         }
 
         var isBundle: Bool { bundleVersion != nil }
+
+        /// The manager already replaced the AppImage with a newer build: apply it without asking.
+        var updatesAutomatically: Bool {
+            guard managedAppImage, stage == "update", let bundleVersion, let installedVersion else { return false }
+            return DesktopBundle.isNewer(bundleVersion, than: installedVersion)
+        }
 
         /// Tools that write units must come from the installed copy, never from a temporary bundle mount.
         var toolsExecutable: URL {
@@ -47,8 +56,20 @@ final class DesktopBundle {
             bundleVersion: version(at: bundleRoot),
             installedVersion: version(at: installRoot.appendingPathComponent("current")),
             installRoot: installRoot,
-            runningFromInstalledCopy: bundleRoot.path.hasPrefix(canonicalRoot)
+            runningFromInstalledCopy: bundleRoot.path.hasPrefix(canonicalRoot),
+            managedAppImage: !(environment["APPIMAGE"] ?? "").isEmpty
+                && !["", "0", "false"].contains(environment["DESKTOPINTEGRATION"] ?? "")
         )
+    }
+
+    /// Compares the UTC build stamps (".bYYYYMMDDHHMMSS") of two bundle versions; false when either lacks one.
+    nonisolated static func isNewer(_ version: String, than other: String) -> Bool {
+        func stamp(_ value: String) -> String? {
+            guard let range = value.range(of: #"\.b[0-9]{14}$"#, options: .regularExpression) else { return nil }
+            return String(value[range].dropFirst(2))
+        }
+        guard let first = stamp(version), let second = stamp(other) else { return false }
+        return first > second
     }
 
     private static func version(at root: URL) -> String? {
@@ -67,14 +88,17 @@ final class DesktopBundle {
         let task = Process()
         let pipe = Pipe()
         task.executableURL = context.executableDirectory.appendingPathComponent("inzone-tools")
-        task.arguments = ["install-bundle", "--restart-audio"]
+        task.arguments = ["install-bundle", "--restart-audio"] + (context.managedAppImage ? ["--no-desktop-entry"] : [])
         task.standardInput = FileHandle.nullDevice
         task.standardOutput = pipe
         task.standardError = pipe
         try task.run()
+        managed = context.managedAppImage
         output = pipe
         process = task
     }
+
+    private var managed = false
 
     func result() -> (stage: String, detail: String)? {
         guard let process, !process.isRunning, let output else { return nil }
@@ -83,7 +107,9 @@ final class DesktopBundle {
             .split(separator: "\n").filter { !$0.contains("no version information available") }
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         if process.terminationReason == .exit, process.terminationStatus == 0 {
-            return ("done", "INZONE is installed for your user and now opens from the applications menu.")
+            return ("done", managed
+                ? "The INZONE headset service is installed for your user. Your AppImage manager keeps the menu entry and updates."
+                : "INZONE is installed for your user and now opens from the applications menu.")
         }
         return ("error", message.isEmpty ? "The installation stopped before it completed." : message)
     }

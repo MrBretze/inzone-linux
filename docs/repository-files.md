@@ -125,7 +125,10 @@ prefix, adds `AppRun`, the desktop entry and icon, starts the GUI offscreen with
 clean environment as a self-containment check, and writes
 `build/dist/inzone-linux-<release>-<arch>.tar.gz`, for example
 `inzone-linux-0.1.0-x86_64.tar.gz`. With `APPIMAGETOOL` set it also
-writes an AppImage. The bundle contains no Sony files; `patchelf` must be on
+writes an AppImage whose desktop entry carries `X-AppImage-Version`.
+`APPIMAGE_UPDATE_INFORMATION` embeds AppImage update information and writes the
+matching `.AppImage.zsync` file, which needs `zsyncmake`; release builds use
+`gh-releases-zsync|OWNER|REPO|latest|inzone-linux-*-x86_64.AppImage.zsync`. The bundle contains no Sony files; `patchelf` must be on
 `PATH`. Binaries built on Ubuntu 24.04 require glibc 2.38 or newer at run time.
 
 The version is `<project>+g<commit>[.dirty].b<UTC time>`, for example
@@ -162,6 +165,19 @@ is read-only:
   package setup writes there;
 - reloads systemd and D-Bus. `--restart-audio` restarts PipeWire when a drop-in
   changed.
+
+With `--no-desktop-entry` it writes no desktop entry or icon, and removes the
+ones whose `Exec` points into `~/.local/lib/inzone-linux/`, leaving entries
+written by other installers alone.
+
+AppImage managers such as Gear Lever copy the AppImage, write their own menu
+entry and replace the file when the release's `.zsync` changes. They start it
+with `DESKTOPINTEGRATION` set. The GUI then treats the AppImage as the
+application: it installs the bundle with `--no-desktop-entry`, so the menu holds
+one entry, and continues to headset setup instead of opening the installed copy.
+When the manager has replaced the AppImage with a build whose `.b<UTC time>` stamp
+is newer than the installed one, the GUI installs it on start without asking; an
+older build still asks.
 
 Files that differ are backed up under
 `~/.local/state/inzone-linux/backups/bundle-<stamp>/`; a failed write restores

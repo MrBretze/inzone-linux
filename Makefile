@@ -103,6 +103,7 @@ rpm: check-user
 	cd "$(RPM_BUILD_DIRECTORY)" && cpack -G RPM
 
 # Portable bundle: tarball, plus an AppImage when APPIMAGETOOL is set. Needs a dedicated Qt SDK.
+# APPIMAGE_UPDATE_INFORMATION embeds update information and writes a .zsync file (needs zsyncmake).
 bundle: check-user
 	@test -n "$(QT_PREFIX)" || { printf '%s\n' 'Set QT_PREFIX to the Qt SDK the GUI is built with, for example ~/Qt/6.11.2/gcc_64.' >&2; exit 1; }
 	@test -n "$(SWIFT_RUNTIME)" || { printf '%s\n' 'Set SWIFT to a toolchain path, or SWIFT_RUNTIME to its usr/lib/swift/linux directory.' >&2; exit 1; }
@@ -112,7 +113,8 @@ bundle: check-user
 	$(GUI_ENV) "$(CMAKE)" --build "$(BUNDLE_BUILD_DIRECTORY)"
 	"$(PYTHON)" "$(CURDIR)/scripts/build-bundle.py" --build-directory "$(BUNDLE_BUILD_DIRECTORY)" \
 		--qt-prefix "$(QT_PREFIX)" --swift-runtime "$(SWIFT_RUNTIME)" --output "$(BUNDLE_OUTPUT)" \
-		--cmake "$(CMAKE)" $(if $(APPIMAGETOOL),--appimagetool "$(APPIMAGETOOL)")
+		--cmake "$(CMAKE)" $(if $(APPIMAGETOOL),--appimagetool "$(APPIMAGETOOL)") \
+		$(if $(APPIMAGE_UPDATE_INFORMATION),--update-information "$(APPIMAGE_UPDATE_INFORMATION)")
 
 help:
 	@printf '%s\n' \

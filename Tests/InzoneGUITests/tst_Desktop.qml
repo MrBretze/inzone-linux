@@ -35,6 +35,7 @@ TestCase {
         property string bundleStage: "none"
         property string bundleDetail: ""
         property string bundleVersion: "0.2.0"
+        property bool bundleManaged: false
         property bool openSetupOnStart: false
         property int installRequests: 0
         property int launchRequests: 0
@@ -91,6 +92,7 @@ TestCase {
         mockBackend.existingSetup = false;
         mockBackend.bundleStage = "none";
         mockBackend.bundleDetail = "";
+        mockBackend.bundleManaged = false;
         mockBackend.installRequests = 0;
         mockBackend.launchRequests = 0;
         mockBackend.stateJSON = JSON.stringify(fixture());
@@ -893,6 +895,23 @@ TestCase {
         compare(mockBackend.launchRequests, 1);
         // The mock refuses the launch, so this window stays open.
         verify(desktop.visible);
+    }
+    function test_managedAppImageInstallsServiceAndContinuesToSetup() {
+        mockBackend.bundleManaged = true;
+        mockBackend.bundleStage = "available";
+        let dialog = control("installDialog");
+        tryCompare(dialog, "opened", true);
+        mouseClick(control("startInstallButton"));
+        compare(mockBackend.installRequests, 1);
+        mockBackend.bundleStage = "done";
+        let setup = control("setupAfterInstallButton");
+        tryCompare(setup, "visible", true);
+        verify(!control("openInstalledButton").visible);
+        verify(!control("dismissInstallButton").visible);
+        mouseClick(setup);
+        tryCompare(dialog, "opened", false);
+        tryCompare(control("setupDialog"), "opened", true);
+        compare(mockBackend.launchRequests, 0);
     }
     function test_bundleInstallErrorOffersRetryAndSettingsEntry() {
         mockBackend.bundleStage = "update";
