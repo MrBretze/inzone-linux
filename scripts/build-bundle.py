@@ -9,6 +9,7 @@ directory under ~/.local/lib/inzone-linux/<version>/. Sony assets are never incl
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -40,20 +41,33 @@ exec "$here/usr/bin/inzone-gui" "$@"
 """
 
 
-def project_version() -> str:
+def build_stamp() -> str:
+    """UTC build time, from SOURCE_DATE_EPOCH when set so reproducible builds keep their version."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    moment = datetime.fromtimestamp(int(epoch), timezone.utc) if epoch else datetime.now(timezone.utc)
+    return moment.strftime("%Y%m%d%H%M%S")
+
+
+def project_version(stamp: str | None = None) -> str:
+    """Returns <project>+g<commit>[.dirty].b<UTC time>, unique per build.
+
+    The GUI offers an update whenever the bundle and installed versions differ, so two builds of
+    the same commit, or of the same uncommitted tree, must not share a version.
+    """
     match = re.search(r"project\(InzoneLinux VERSION ([0-9.]+)", (ROOT / "CMakeLists.txt").read_text())
     if not match:
         raise ValueError("The project version was not found in CMakeLists.txt.")
-    version = match[1]
+    metadata = []
     try:
         commit = subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"], text=True, stderr=subprocess.DEVNULL
         ).strip()
         dirty = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", "HEAD"]).returncode != 0
-        version += f"+g{commit}" + (".dirty" if dirty else "")
+        metadata += [f"g{commit}"] + (["dirty"] if dirty else [])
     except (OSError, subprocess.CalledProcessError):
         pass
-    return version
+    metadata.append("b" + (stamp or build_stamp()))
+    return match[1] + "+" + ".".join(metadata)
 
 
 def run(*arguments: str | Path, environment: dict[str, str] | None = None) -> None:
@@ -142,7 +156,8 @@ def build(arguments: argparse.Namespace) -> list[Path]:
     if not VERSION_PATTERN.match(version) or version == "current":
         raise ValueError(f"Invalid bundle version: {version}")
     architecture = platform.machine()
-    name = f"inzone-linux-{version}-{architecture}"
+    # File names carry only the release; the unique build version lives in bundle.json.
+    name = f"inzone-linux-{version.split('+', 1)[0]}-{architecture}"
     output = arguments.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     appdir = output / name
@@ -194,7 +209,7 @@ def main() -> int:
     parser.add_argument("--qt-prefix", required=True, type=Path, help="Qt installation the GUI was built with")
     parser.add_argument("--swift-runtime", required=True, type=Path, help="Toolchain usr/lib/swift/linux directory")
     parser.add_argument("--output", type=Path, default=ROOT / "build/dist")
-    parser.add_argument("--version", help="Bundle version; defaults to the project version and commit")
+    parser.add_argument("--version", help="Bundle version; defaults to <project>+g<commit>[.dirty].b<UTC build time>")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--appimagetool", help="appimagetool executable; omit to build only the tarball")
     parser.add_argument("--skip-smoke-test", action="store_true")

@@ -118,14 +118,21 @@ Existing managed files are backed up under
 Build a bundle with `make bundle SWIFT=/path/to/usr/bin/swift
 QT_PREFIX=~/Qt/6.11.2/gcc_64`. It builds the GUI tree (`BUNDLE_BUILD_DIRECTORY`,
 default `build/gui`), then `scripts/build-bundle.py` installs it into an AppDir
-`usr/` prefix, writes `bundle.json` with the project version and commit, and runs
+`usr/` prefix, writes `bundle.json` with a version unique to the build, and runs
 `scripts/package-runtime.py` to copy the private Qt and Swift runtime with
 `$ORIGIN` search paths. It removes the D-Bus and systemd files that name the build
 prefix, adds `AppRun`, the desktop entry and icon, starts the GUI offscreen with a
 clean environment as a self-containment check, and writes
-`build/dist/inzone-linux-<version>-<arch>.tar.gz`. With `APPIMAGETOOL` set it also
+`build/dist/inzone-linux-<release>-<arch>.tar.gz`, for example
+`inzone-linux-0.1.0-x86_64.tar.gz`. With `APPIMAGETOOL` set it also
 writes an AppImage. The bundle contains no Sony files; `patchelf` must be on
 `PATH`. Binaries built on Ubuntu 24.04 require glibc 2.38 or newer at run time.
+
+The version is `<project>+g<commit>[.dirty].b<UTC time>`, for example
+`0.1.0+gf1d8e3695.b20261220192843`; `SOURCE_DATE_EPOCH` sets the time for
+reproducible builds, and `--version` overrides the whole value. The GUI offers an
+update whenever the bundle and installed versions differ, so two builds of the
+same tree must not share a version. File names carry only the release part before `+`.
 
 Fresh desktops miss two things the Debian package gets from its dependencies.
 Ubuntu does not install `libopengl0`, so `CMakeLists.txt` sets
