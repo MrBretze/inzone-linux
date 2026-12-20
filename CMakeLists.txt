@@ -9,6 +9,10 @@ if(INZONE_BUNDLED_QT_PREFIX)
     list(PREPEND CMAKE_PREFIX_PATH "${INZONE_BUNDLED_QT_PREFIX}")
 endif()
 find_package(PkgConfig REQUIRED)
+# Qt6::Gui links OpenGL::GL. With GLVND, FindOpenGL makes that libOpenGL.so.0 plus libGLX.so.0, and
+# Ubuntu does not install libopengl0 by default, so the GUI would not start there. The GUI calls no GL
+# function; the legacy libGL.so.1 is already required by Qt itself and present on every desktop.
+set(OpenGL_GL_PREFERENCE LEGACY)
 find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui GuiPrivate Qml Quick WaylandClient)
 if(INZONE_BUNDLED_QT_PREFIX)
     file(REAL_PATH "${INZONE_BUNDLED_QT_PREFIX}" INZONE_REAL_QT_PREFIX)

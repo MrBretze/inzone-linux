@@ -4,6 +4,25 @@ import XCTest
 @testable import InzoneCore
 
 final class SupportTests: XCTestCase {
+    func testBundledToolsAreAppendedAfterSystemPath() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tools = root.appendingPathComponent("usr/lib/inzone-linux/tools")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        let executable = root.appendingPathComponent("usr/bin/inzone-service").path
+        XCTAssertEqual(BundledTools.locate(executable: executable), tools.path)
+        XCTAssertNil(BundledTools.locate(executable: root.appendingPathComponent("bin/inzone-service").path))
+        XCTAssertNil(BundledTools.locate(executable: "inzone-service"))
+
+        let environment = BundledTools.environment(["PATH": "/usr/bin:/bin", "HOME": "/h"], directory: tools.path)
+        XCTAssertEqual(environment?["PATH"], "/usr/bin:/bin:" + tools.path)
+        XCTAssertEqual(environment?["HOME"], "/h")
+        XCTAssertEqual(BundledTools.environment([:], directory: tools.path)?["PATH"],
+                       "/usr/local/bin:/usr/bin:/bin:" + tools.path)
+        XCTAssertNil(BundledTools.environment(["PATH": "/usr/bin:" + tools.path], directory: tools.path))
+        XCTAssertNil(BundledTools.environment(["PATH": "/usr/bin"], directory: nil))
+    }
+
     func testCommandPreservesArgumentsAndInput() throws {
         let runner = SystemCommandRunner()
         let text = "A user's file\n$(exit 99)"

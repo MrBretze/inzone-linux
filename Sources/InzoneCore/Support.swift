@@ -347,6 +347,35 @@ extension CommandRunning {
     }
 }
 
+/// Command-line tools that a portable bundle ships for systems that lack them, such as `pactl`, which
+/// Ubuntu does not install by default. The directory is appended to PATH, so system tools still win.
+public enum BundledTools {
+    public static let relativeDirectory = "../lib/inzone-linux/tools"
+
+    public static let directory: String? = locate(
+        executable: (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? "")
+
+    static func locate(executable: String) -> String? {
+        guard executable.hasPrefix("/") else { return nil }
+        let candidate = URL(fileURLWithPath: executable).deletingLastPathComponent()
+            .appendingPathComponent(relativeDirectory).standardizedFileURL.path
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return nil }
+        return candidate
+    }
+
+    /// Returns the environment with the bundled tools appended to PATH, or nil when nothing changes.
+    public static func environment(_ base: [String: String], directory: String? = directory) -> [String: String]? {
+        guard let directory else { return nil }
+        let path = base["PATH"].flatMap { $0.isEmpty ? nil : $0 } ?? "/usr/local/bin:/usr/bin:/bin"
+        guard !path.split(separator: ":").contains(Substring(directory)) else { return nil }
+        var result = base
+        result["PATH"] = path + ":" + directory
+        return result
+    }
+}
+
 public struct SystemCommandRunner: CommandRunning {
     private let logger: any DiagnosticLogging
 
@@ -384,6 +413,9 @@ public struct SystemCommandRunner: CommandRunning {
         } else {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = arguments
+        }
+        if let environment = BundledTools.environment(ProcessInfo.processInfo.environment) {
+            process.environment = environment
         }
         process.standardInput = inputFile
         process.standardOutput = outputFile

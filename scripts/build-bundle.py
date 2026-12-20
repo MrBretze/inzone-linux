@@ -72,9 +72,69 @@ def smoke_test(appdir: Path) -> None:
         run(appdir / "AppRun", "--smoke-test", "--screenshot", screenshot, environment=environment)
         if not screenshot.is_file() or screenshot.stat().st_size == 0:
             raise ValueError("The bundled GUI started but did not render a window.")
+        subprocess.run([str(appdir / "usr/lib/inzone-linux/tools/pactl"), "--version"], check=True,
+                       env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for name in ("inzone-tools", "inzone-profile"):
             subprocess.run([str(appdir / "usr/bin" / name), "--help"], check=True, env=environment,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# GLVND libraries that desktop distributions do not always install (Ubuntu lacks libopengl0 by
+# default). The executables call no GL function, so linking them directly only breaks start-up.
+OPTIONAL_HOST_LIBRARIES = {"libOpenGL.so.0", "libGLX.so.0"}
+
+
+def check_host_libraries(usr: Path) -> None:
+    """Rejects executables that link host libraries a fresh desktop may not provide."""
+    for name in EXECUTABLES:
+        dynamic = subprocess.run(["readelf", "-d", str(usr / "bin" / name)], check=True,
+                                 capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout
+        needed = set(re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", dynamic))
+        unexpected = sorted(needed & OPTIONAL_HOST_LIBRARIES)
+        if unexpected:
+            raise ValueError(f"bin/{name} links {', '.join(unexpected)}, which fresh desktops may lack; "
+                             "configure with OpenGL_GL_PREFERENCE=LEGACY, as CMakeLists.txt does.")
+
+
+# pactl is the only audio tool the services need that a desktop may lack: Ubuntu installs PipeWire
+# and libpulse0, but not pulseaudio-utils. The services append this directory to PATH, so a system
+# pactl always wins. libpulsecommon carries the PulseAudio version in its name, so libpulse is bundled too.
+# Ubuntu builds libpulsecommon with AppArmor and libasyncns, which other desktops may not install.
+PACTL_LIBRARIES = re.compile(r"^(libpulse\.so\.0|libpulsecommon-[0-9.]+\.so|libapparmor\.so\.1|libasyncns\.so\.0)$")
+PACTL_NOTICES = ("pulseaudio-utils", "libpulse0", "libapparmor1", "libasyncns0")
+
+
+def stage_pactl(usr: Path) -> None:
+    """Copies the build host's pactl with its PulseAudio client libraries into lib/inzone-linux/tools."""
+    pactl = shutil.which("pactl")
+    if pactl is None:
+        raise ValueError("pactl is missing on the build host; install pulseaudio-utils.")
+    tools = usr / "lib/inzone-linux/tools"
+    libraries = tools / "lib"
+    libraries.mkdir(parents=True)
+    linked = subprocess.run(["ldd", pactl], check=True, capture_output=True, text=True).stdout
+    copied = []
+    for line in linked.splitlines():
+        match = re.match(r"\s*(\S+) => (/\S+)", line)
+        if match and PACTL_LIBRARIES.match(match.group(1)):
+            shutil.copyfile(match.group(2), libraries / match.group(1))
+            copied.append(libraries / match.group(1))
+    names = sorted(path.name for path in copied)
+    if not any(name.startswith("libpulsecommon-") for name in names) or "libpulse.so.0" not in names:
+        raise ValueError("pactl does not link libpulse.so.0 and a libpulsecommon library.")
+    shutil.copyfile(pactl, tools / "pactl")
+    (tools / "pactl").chmod(0o755)
+    run("patchelf", "--set-rpath", "$ORIGIN/lib", tools / "pactl")
+    for library in copied:
+        library.chmod(0o644)
+        run("patchelf", "--set-rpath", "$ORIGIN", library)
+    notices = usr / "share/doc/inzone-linux/licenses/pactl"
+    notices.mkdir(parents=True, exist_ok=True)
+    for package in PACTL_NOTICES:
+        source = Path("/usr/share/doc") / package / "copyright"
+        if not source.is_file():
+            raise ValueError(f"The {package} copyright notice is missing: {source}.")
+        shutil.copyfile(source, notices / f"{package}.copyright")
 
 
 def build(arguments: argparse.Namespace) -> list[Path]:
@@ -97,11 +157,13 @@ def build(arguments: argparse.Namespace) -> list[Path]:
     missing += [relative for relative in REQUIRED if not (usr / relative).is_file()]
     if missing:
         raise ValueError("The CMake installation is incomplete: " + ", ".join(missing))
+    check_host_libraries(usr)
 
     manifest = usr / "share/inzone-linux/bundle.json"
     manifest.write_text(json.dumps({"format": 1, "name": "inzone-linux", "version": version}, indent=2) + "\n")
     run(sys.executable, ROOT / "scripts/package-runtime.py", "--staging-root", appdir,
         "--swift-runtime", arguments.swift_runtime, "--qt-prefix", arguments.qt_prefix)
+    stage_pactl(usr)
 
     (appdir / "AppRun").write_text(APP_RUN)
     (appdir / "AppRun").chmod(0o755)
@@ -137,6 +199,9 @@ def main() -> int:
     parser.add_argument("--appimagetool", help="appimagetool executable; omit to build only the tarball")
     parser.add_argument("--skip-smoke-test", action="store_true")
     arguments = parser.parse_args()
+    # appimagetool needs file(1); fail before the long build instead of after it.
+    if arguments.appimagetool and not shutil.which("file"):
+        parser.error("appimagetool requires the file command; install it or build the AppImage on another host.")
     try:
         artifacts = build(arguments)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

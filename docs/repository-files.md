@@ -127,6 +127,16 @@ clean environment as a self-containment check, and writes
 writes an AppImage. The bundle contains no Sony files; `patchelf` must be on
 `PATH`. Binaries built on Ubuntu 24.04 require glibc 2.38 or newer at run time.
 
+Fresh desktops miss two things the Debian package gets from its dependencies.
+Ubuntu does not install `libopengl0`, so `CMakeLists.txt` sets
+`OpenGL_GL_PREFERENCE=LEGACY` and the GUI links `libGL.so.1`, which Qt already
+needs; the bundle build fails if an executable still links `libOpenGL.so.0` or
+`libGLX.so.0`. Ubuntu also lacks `pactl`, so the bundle copies the build host's
+`pactl` with `libpulse`, `libpulsecommon`, `libapparmor` and `libasyncns` into
+`lib/inzone-linux/tools`, with their copyright notices. `SystemCommandRunner`
+appends that directory to `PATH`, so a system `pactl` always wins. The build host
+needs `pulseaudio-utils`, and `file` when building an AppImage.
+
 A portable bundle is a relocatable install prefix with
 `share/inzone-linux/bundle.json` (`{"format": 1, "name": "inzone-linux",
 "version": ...}`). `inzone-tools install-bundle`, run from the bundle, installs
