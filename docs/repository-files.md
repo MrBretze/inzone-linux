@@ -115,6 +115,18 @@ Existing managed files are backed up under
 
 ### Portable bundle installation (experimental)
 
+Build a bundle with `make bundle SWIFT=/path/to/usr/bin/swift
+QT_PREFIX=~/Qt/6.11.2/gcc_64`. It builds the GUI tree (`BUNDLE_BUILD_DIRECTORY`,
+default `build/gui`), then `scripts/build-bundle.py` installs it into an AppDir
+`usr/` prefix, writes `bundle.json` with the project version and commit, and runs
+`scripts/package-runtime.py` to copy the private Qt and Swift runtime with
+`$ORIGIN` search paths. It removes the D-Bus and systemd files that name the build
+prefix, adds `AppRun`, the desktop entry and icon, starts the GUI offscreen with a
+clean environment as a self-containment check, and writes
+`build/dist/inzone-linux-<version>-<arch>.tar.gz`. With `APPIMAGETOOL` set it also
+writes an AppImage. The bundle contains no Sony files; `patchelf` must be on
+`PATH`. Binaries built on Ubuntu 24.04 require glibc 2.38 or newer at run time.
+
 A portable bundle is a relocatable install prefix with
 `share/inzone-linux/bundle.json` (`{"format": 1, "name": "inzone-linux",
 "version": ...}`). `inzone-tools install-bundle`, run from the bundle, installs

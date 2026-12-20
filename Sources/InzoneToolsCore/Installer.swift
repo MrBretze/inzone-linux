@@ -250,7 +250,10 @@ public struct Installer {
                     try copy(source, to: destination)
                 } else {
                     let template = try String(contentsOf: source, encoding: .utf8)
-                    let content = try Self.packagedServiceUnit(template, executable: binary, command: command)
+                    // Keep a stable link such as ~/.local/lib/inzone-linux/current/bin so updates do not break the unit.
+                    let content = try Self.packagedServiceUnit(
+                        template, executable: options.binary.standardizedFileURL, command: command
+                    )
                     try write(Data(content.utf8), to: destination, permissions: 0o644)
                 }
             }

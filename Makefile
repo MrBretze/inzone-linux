@@ -13,12 +13,18 @@ GUI_BUILD_DIRECTORY ?= $(CURDIR)/build/gui
 GUI_CMAKE_FLAGS ?=
 DEB_BUILD_DIRECTORY ?= $(CURDIR)/build/debian
 DEB_CMAKE_FLAGS ?=
+BUNDLE_BUILD_DIRECTORY ?= $(GUI_BUILD_DIRECTORY)
+BUNDLE_OUTPUT ?= $(CURDIR)/build/dist
+QT_PREFIX ?=
+SWIFT_RUNTIME ?= $(if $(findstring /,$(SWIFTC)),$(abspath $(dir $(SWIFTC))../lib/swift/linux),)
+APPIMAGETOOL ?=
+PYTHON ?= python3
 
 # Swift must use its own Clang and linker instead of inherited C build overrides.
 SWIFT_ENV = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS
 GUI_ENV = $(SWIFT_ENV) PATH="$(if $(findstring /,$(SWIFTC)),$(dir $(SWIFTC)):)$(PATH)"
 
-.PHONY: all sync fetch assets native-build swift-build swift-test build install check test help check-user gui-configure gui-build gui-test gui-wayland-test gui-install deb
+.PHONY: all sync fetch assets native-build swift-build swift-test build install check test help check-user gui-configure gui-build gui-test gui-wayland-test gui-install deb bundle
 
 all: install
 
@@ -85,6 +91,18 @@ deb: check-user
 	$(GUI_ENV) "$(CMAKE)" --build "$(DEB_BUILD_DIRECTORY)"
 	cd "$(DEB_BUILD_DIRECTORY)" && cpack -G DEB
 
+# Portable bundle: tarball, plus an AppImage when APPIMAGETOOL is set. Needs a dedicated Qt SDK.
+bundle: check-user
+	@test -n "$(QT_PREFIX)" || { printf '%s\n' 'Set QT_PREFIX to the Qt SDK the GUI is built with, for example ~/Qt/6.11.2/gcc_64.' >&2; exit 1; }
+	@test -n "$(SWIFT_RUNTIME)" || { printf '%s\n' 'Set SWIFT to a toolchain path, or SWIFT_RUNTIME to its usr/lib/swift/linux directory.' >&2; exit 1; }
+	$(GUI_ENV) "$(CMAKE)" -S "$(CURDIR)" -B "$(BUNDLE_BUILD_DIRECTORY)" -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release -DCMAKE_Swift_COMPILER="$(SWIFTC)" \
+		-DCMAKE_PREFIX_PATH="$(QT_PREFIX)" $(GUI_CMAKE_FLAGS)
+	$(GUI_ENV) "$(CMAKE)" --build "$(BUNDLE_BUILD_DIRECTORY)"
+	"$(PYTHON)" "$(CURDIR)/scripts/build-bundle.py" --build-directory "$(BUNDLE_BUILD_DIRECTORY)" \
+		--qt-prefix "$(QT_PREFIX)" --swift-runtime "$(SWIFT_RUNTIME)" --output "$(BUNDLE_OUTPUT)" \
+		--cmake "$(CMAKE)" $(if $(APPIMAGETOOL),--appimagetool "$(APPIMAGETOOL)")
+
 help:
 	@printf '%s\n' \
 		'make / make install  Download assets, build Swift, and install the CLI, DSP, and configs.' \
@@ -101,6 +119,7 @@ help:
 		'make gui-wayland-test Run native Wayland tests with an isolated KWin compositor.' \
 		'make gui-install     Install the desktop and D-Bus service under INSTALL_HOME/.local.' \
 		'make deb             Build the complete Debian package for the build distribution.' \
+		'make bundle          Build a portable tarball (and AppImage with APPIMAGETOOL) with QT_PREFIX.' \
 		'' \
 		'Variables: INSTALL_HOME=$$HOME, FETCH_FLAGS=' \
 		'Swift: SWIFT=swift, SWIFT_FLAGS=, SWIFT_CONFIGURATION=release, SWIFT_BINARY=.build/release/inzone-profile' \

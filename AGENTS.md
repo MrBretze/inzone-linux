@@ -65,6 +65,7 @@ make                   # = make install (user files in ~/.local, sudo for udev +
 make gui-build         # Qt GUI + D-Bus service via CMake/Ninja in build/gui
 make gui-test          # ctest on build/gui; gui-wayland-test runs isolated KWin tests
 make deb               # Debian package in build/debian
+make bundle QT_PREFIX=~/Qt/6.11.2/gcc_64  # portable tarball in build/dist (APPIMAGETOOL=... adds an AppImage)
 ```
 
 Select a toolchain with `SWIFT=/path/to/usr/bin/swift` (verified: Swift 6.3.3,

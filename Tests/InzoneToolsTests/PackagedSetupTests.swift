@@ -17,10 +17,10 @@ final class PackagedSetupTests: XCTestCase {
     }
 
     private func setup(home: URL, assetsFrom: URL?, download: Bool = false, userID: uid_t? = nil,
-                       resources: URL? = nil) -> PackagedSetup {
+                       resources: URL? = nil, binary: URL = URL(fileURLWithPath: "/usr/bin/printf")) -> PackagedSetup {
         PackagedSetup(
             options: PackagedSetupOptions(
-                resources: resources ?? repository, binary: URL(fileURLWithPath: "/usr/bin/printf"),
+                resources: resources ?? repository, binary: binary,
                 home: home, assetsFrom: assetsFrom, download: download
             ),
             environment: [:], effectiveUserIDProvider: { userID ?? Glibc.geteuid() },
@@ -188,6 +188,31 @@ final class PackagedSetupTests: XCTestCase {
             )
             XCTAssertTrue(filter.contains("ExecStart=:\"/usr/bin/printf\" --run-filter-chain"), filter)
             XCTAssertFalse(filter.contains("CPUAffinity="), filter)
+        }
+    }
+
+    func testPreparedSetupUnitsKeepTheStableBundleLinkPath() async throws {
+        try requireAssets()
+        try await fixture { home in
+            // An installed bundle runs setup through ~/.local/lib/inzone-linux/current, a link to the version.
+            let root = BundleLayout.installRoot(home: home)
+            let versioned = root.appendingPathComponent("0.1.0/bin", isDirectory: true)
+            try FileManager.default.createDirectory(at: versioned, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(
+                at: URL(fileURLWithPath: "/usr/bin/printf"), to: versioned.appendingPathComponent("inzone-profile")
+            )
+            try FileManager.default.createSymbolicLink(
+                atPath: root.appendingPathComponent("current").path, withDestinationPath: "0.1.0"
+            )
+            let stable = BundleLayout.current(home: home).appendingPathComponent("bin/inzone-profile")
+            try await setup(home: home, assetsFrom: repository, binary: stable).run()
+            for name in ["inzone-profile-auto", "inzone-filter-chain"] {
+                let unit = try String(
+                    contentsOf: home.appendingPathComponent(".config/systemd/user/\(name).service"), encoding: .utf8
+                )
+                XCTAssertTrue(unit.contains("ExecStart=:\"\(stable.path)\" "), unit)
+                XCTAssertFalse(unit.contains("0.1.0"), unit)
+            }
         }
     }
 

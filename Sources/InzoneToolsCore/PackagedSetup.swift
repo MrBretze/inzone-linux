@@ -121,7 +121,7 @@ public struct PackagedSetup: Sendable {
         let digest = try Digests.sha256(file: resources.appendingPathComponent("native/inzone_dsp.so"))
         try Installer(
             options: InstallOptions(
-                repository: resources, home: options.home, binary: binary,
+                repository: resources, home: options.home, binary: options.binary.standardizedFileURL,
                 payload: assetSource.appendingPathComponent("analysis/payload"),
                 expectedPluginSHA256: digest, installExecutable: false,
                 requireFreshSetup: requireFreshSetup, assetsDirectory: assets
