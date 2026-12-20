@@ -18,13 +18,14 @@ BUNDLE_OUTPUT ?= $(CURDIR)/build/dist
 QT_PREFIX ?=
 SWIFT_RUNTIME ?= $(if $(findstring /,$(SWIFTC)),$(abspath $(dir $(SWIFTC))../lib/swift/linux),)
 APPIMAGETOOL ?=
+RPM_BUILD_DIRECTORY ?= $(CURDIR)/build/rpm
 PYTHON ?= python3
 
 # Swift must use its own Clang and linker instead of inherited C build overrides.
 SWIFT_ENV = env -u CC -u CXX -u LD -u AR -u CFLAGS -u CXXFLAGS -u LDFLAGS
 GUI_ENV = $(SWIFT_ENV) PATH="$(if $(findstring /,$(SWIFTC)),$(dir $(SWIFTC)):)$(PATH)"
 
-.PHONY: all sync fetch assets native-build swift-build swift-test build install check test help check-user gui-configure gui-build gui-test gui-wayland-test gui-install deb bundle
+.PHONY: all sync fetch assets native-build swift-build swift-test build install check test help check-user gui-configure gui-build gui-test gui-wayland-test gui-install deb rpm bundle
 
 all: install
 
@@ -91,6 +92,16 @@ deb: check-user
 	$(GUI_ENV) "$(CMAKE)" --build "$(DEB_BUILD_DIRECTORY)"
 	cd "$(DEB_BUILD_DIRECTORY)" && cpack -G DEB
 
+# RPM: the Debian package's /usr tree with a private Qt SDK, packaged by CPack's RPM generator.
+rpm: check-user
+	@test -n "$(QT_PREFIX)" || { printf '%s\n' 'Set QT_PREFIX to the Qt SDK bundled in the RPM, for example ~/Qt/6.11.2/gcc_64.' >&2; exit 1; }
+	$(GUI_ENV) "$(CMAKE)" -S "$(CURDIR)" -B "$(RPM_BUILD_DIRECTORY)" -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release -DCMAKE_Swift_COMPILER="$(SWIFTC)" -DCMAKE_PREFIX_PATH="$(QT_PREFIX)" \
+		-DCMAKE_INSTALL_PREFIX=/usr -DINZONE_DEBIAN_PACKAGE=ON -DINZONE_BUNDLED_QT_PREFIX="$(QT_PREFIX)" \
+		-DBUILD_TESTING=OFF $(RPM_CMAKE_FLAGS)
+	$(GUI_ENV) "$(CMAKE)" --build "$(RPM_BUILD_DIRECTORY)"
+	cd "$(RPM_BUILD_DIRECTORY)" && cpack -G RPM
+
 # Portable bundle: tarball, plus an AppImage when APPIMAGETOOL is set. Needs a dedicated Qt SDK.
 bundle: check-user
 	@test -n "$(QT_PREFIX)" || { printf '%s\n' 'Set QT_PREFIX to the Qt SDK the GUI is built with, for example ~/Qt/6.11.2/gcc_64.' >&2; exit 1; }
@@ -119,6 +130,7 @@ help:
 		'make gui-wayland-test Run native Wayland tests with an isolated KWin compositor.' \
 		'make gui-install     Install the desktop and D-Bus service under INSTALL_HOME/.local.' \
 		'make deb             Build the complete Debian package for the build distribution.' \
+		'make rpm             Build an RPM with the Qt SDK from QT_PREFIX bundled.' \
 		'make bundle          Build a portable tarball (and AppImage with APPIMAGETOOL) with QT_PREFIX.' \
 		'' \
 		'Variables: INSTALL_HOME=$$HOME, FETCH_FLAGS=' \

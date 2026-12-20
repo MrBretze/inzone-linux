@@ -63,4 +63,43 @@ endif()
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA "${CMAKE_SOURCE_DIR}/packaging/debian/postinst;${CMAKE_SOURCE_DIR}/packaging/debian/postrm")
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
 set(CPACK_DEBIAN_COMPRESSION_TYPE xz)
+
+# The same staging tree also makes an RPM: cpack -G RPM. Fedora and openSUSE use the same /usr
+# paths for user units, udev rules, D-Bus services and libexec. The bundled Qt and Swift runtime
+# stays private, so automatic dependencies are off: they would require the system Qt instead.
+set(INZONE_RPM_RELEASE "1" CACHE STRING "RPM package release")
+set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+set(CPACK_RPM_PACKAGE_RELEASE "${INZONE_RPM_RELEASE}")
+# Same components as packaging/debian/copyright; see /usr/share/doc/inzone-linux for the details.
+set(CPACK_RPM_PACKAGE_LICENSE "MIT AND LGPL-2.1-or-later AND LGPL-3.0-only AND GPL-3.0-only AND Apache-2.0 WITH Swift-exception")
+set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
+set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
+set(CPACK_RPM_PACKAGE_AUTOREQPROV OFF)
+# System libraries linked by the payload outside the private runtime, as sonames so they resolve on
+# every RPM distribution. scripts/ci/verify-rpm.py fails when this list misses one.
+set(INZONE_RPM_LIBRARIES
+    libbrotlidec.so.1 libcurl.so.4 libdbus-1.so.3 libdrm.so.2 libEGL.so.1 libfontconfig.so.1
+    libfreetype.so.6 libgbm.so.1 libglib-2.0.so.0 libGL.so.1 libgssapi_krb5.so.2 libgthread-2.0.so.0
+    libsystemd.so.0 libwayland-client.so.0 libwayland-cursor.so.0 libwayland-egl.so.1 libX11.so.6
+    libX11-xcb.so.1 libxcb-cursor.so.0 libxcb-glx.so.0 libxcb-icccm.so.4 libxcb-image.so.0
+    libxcb-keysyms.so.1 libxcb-randr.so.0 libxcb-render.so.0 libxcb-render-util.so.0
+    libxcb-shape.so.0 libxcb-shm.so.0 libxcb.so.1 libxcb-sync.so.1 libxcb-util.so.1
+    libxcb-xfixes.so.0 libxcb-xkb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0 libz.so.1
+    libzstd.so.1)
+list(TRANSFORM INZONE_RPM_LIBRARIES APPEND "()(64bit)")
+list(JOIN INZONE_RPM_LIBRARIES ", " INZONE_RPM_LIBRARY_REQUIRES)
+# Commands rather than package names: Fedora ships pw-dump in pipewire-utils, openSUSE in pipewire-tools.
+set(CPACK_RPM_PACKAGE_REQUIRES "/usr/bin/pw-dump, /usr/bin/pw-cli, /usr/bin/pw-cat, /usr/bin/pactl, /usr/bin/pkexec, \
+wireplumber >= 0.5, pipewire-pulseaudio, ${INZONE_RPM_LIBRARY_REQUIRES}")
+set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_SOURCE_DIR}/packaging/rpm/post.sh")
+set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_SOURCE_DIR}/packaging/rpm/postun.sh")
+# Build-id links of the bundled Qt libraries would conflict with the distribution's Qt packages,
+# and the host's rpm post-processing must not strip or rewrite the verified runtime.
+set(CPACK_RPM_SPEC_MORE_DEFINE "%define _build_id_links none\n%define debug_package %{nil}\n%define __os_install_post %{nil}")
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    /usr/lib/ladspa /usr/lib/udev /usr/lib/udev/rules.d /usr/lib/systemd /usr/lib/systemd/user
+    /usr/libexec /usr/share/applications /usr/share/dbus-1 /usr/share/dbus-1/services
+    /usr/share/icons /usr/share/icons/hicolor /usr/share/icons/hicolor/scalable
+    /usr/share/icons/hicolor/scalable/apps /usr/share/lintian /usr/share/lintian/overrides
+    /usr/share/man /usr/share/man/man1 /usr/share/metainfo /usr/share/polkit-1 /usr/share/polkit-1/actions)
 include(CPack)

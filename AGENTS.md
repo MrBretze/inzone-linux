@@ -65,6 +65,7 @@ make                   # = make install (user files in ~/.local, sudo for udev +
 make gui-build         # Qt GUI + D-Bus service via CMake/Ninja in build/gui
 make gui-test          # ctest on build/gui; gui-wayland-test runs isolated KWin tests
 make deb               # Debian package in build/debian
+make rpm QT_PREFIX=~/Qt/6.11.2/gcc_64     # RPM in build/rpm/packages (same /usr tree as the .deb)
 make bundle QT_PREFIX=~/Qt/6.11.2/gcc_64  # portable tarball in build/dist (APPIMAGETOOL=... adds an AppImage)
 ```
 
