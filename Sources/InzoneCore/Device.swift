@@ -698,21 +698,43 @@ public final class InzoneDevice: @unchecked Sendable {
     }
 
     public static func hostLevels(runner: any CommandRunning) throws -> [String: Int] {
+        // Query only the headset nodes, in the C locale. Listing every node as JSON fails when other
+        // devices carry translated, non-ASCII descriptions, and localized text output cannot be parsed.
         var result: [String: Int] = [:]
-        for category in ["sinks", "sources"] {
-            let output = try runner.run(["pactl", "-f", "json", "list", category], input: nil, timeout: 5)
-            guard let nodes = try JSONSupport.decode(Data(output.utf8)) as? [[String: Any]] else { throw InzoneError.message("Invalid host audio status.") }
-            for (key, target, nodeCategory) in hostTargets where category == nodeCategory {
-                guard let node = nodes.first(where: { $0["name"] as? String == target }),
-                      let volumes = node["volume"] as? [String: [String: Any]],
-                      let first = volumes["front-left"] ?? volumes["mono"] ?? volumes.keys.sorted().first.flatMap({ volumes[$0] }),
-                      let percent = first["value_percent"] as? String,
-                      let value = Int(percent.replacingOccurrences(of: "%", with: "")) else { continue }
-                result[key] = value
-                if key == "mic_volume", let muted = node["mute"] as? Bool { result["mic_mute"] = muted ? 1 : 0 }
+        for (key, target, category) in hostTargets {
+            let command = category == "sinks" ? "get-sink-volume" : "get-source-volume"
+            guard let output = try hostQuery([command, target], runner: runner) else { continue }
+            guard let value = firstPercentage(in: output) else {
+                throw InzoneError.message("Invalid host audio status for \(target).")
+            }
+            result[key] = value
+            if key == "mic_volume", let mute = try hostQuery(["get-source-mute", target], runner: runner) {
+                switch mute.trimmingCharacters(in: .whitespacesAndNewlines) {
+                case "Mute: yes": result["mic_mute"] = 1
+                case "Mute: no": result["mic_mute"] = 0
+                default: throw InzoneError.message("Invalid host microphone mute status.")
+                }
             }
         }
         return result
+    }
+
+    /// Returns nil when the node does not exist, for example while the dongle is disconnected.
+    private static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
+        do {
+            return try runner.run(["env", "LC_ALL=C", "pactl"] + arguments, input: nil, timeout: 5)
+        } catch let error as CommandError where error.output.contains("No such entity") {
+            return nil
+        }
+    }
+
+    static func firstPercentage(in text: String) -> Int? {
+        let characters = Array(text)
+        guard let sign = characters.firstIndex(of: "%") else { return nil }
+        var start = sign
+        while start > 0, characters[start - 1].isASCII, characters[start - 1].isNumber { start -= 1 }
+        guard start < sign else { return nil }
+        return Int(String(characters[start..<sign]))
     }
 
     public static func setHostField(_ name: String, value: Int, runner: any CommandRunning) throws {
