@@ -98,6 +98,34 @@ From a bundle, **Repair system files…** in the setup dialog installs only the
 headset udev rule, through `inzone-tools install-udev-rule` and `pkexec`.
 `inzone-gui --open-setup` opens headset setup on start.
 
+When an AppImage manager such as Gear Lever starts the AppImage, it sets
+`DESKTOPINTEGRATION`. The AppImage then stays the application: installing adds
+no menu entry of its own, **Set up headset** follows instead of **Open installed
+INZONE**, and a newer AppImage that the manager downloaded updates the installed
+copy on start without asking.
+
+## Update notifications
+
+Builds configured with `-DINZONE_RELEASE_REPOSITORY=OWNER/REPOSITORY` (the CI
+packages, AppImage and tarball) install `share/inzone-linux/release.json`. When
+it exists, the GUI runs `inzone-tools check-update` in the background on start,
+which asks the GitHub API for the repository's latest release. A newer version
+opens **INZONE X is available** once no other dialog is open. It shows the release
+date and the release notes, with images and HTML removed so nothing remote loads,
+and a hint for the kind of installation: update through the AppImage manager,
+open the new AppImage or archive, or install the new package. **Download** (or
+**View release** under an AppImage manager) opens the GitHub release page;
+nothing is downloaded or installed automatically. **Skip this version** stops
+offering that release until a newer one appears. **Later** asks again on the next
+start.
+
+**Settings → Updates** shows the result, reopens the notes with **What's new…**,
+checks immediately with **Check now** (also for a skipped version), and turns the
+start-up check off with **Check when INZONE starts**. The choices live in
+`~/.config/inzone-h9-ii/updates.json`. Builds without `release.json` hide the
+section and never contact GitHub; `INZONE_NO_UPDATE_CHECK=1`, `--smoke-test` and
+`--screenshot` also skip the check.
+
 ## Initialize from an INZONE Hub installer
 
 Open **Settings → Set up headset** and select **Set up** with the installer field empty.

@@ -19,6 +19,17 @@ TestCase {
         property string bundleDetail: ""
         property string bundleVersion: ""
         property bool bundleManaged: false
+        property string updateStage: "unavailable"
+        property string updateVersion: ""
+        property string updateNotes: ""
+        property string updateURL: ""
+        property string updatePublished: ""
+        property string updateDetail: ""
+        property bool updateAutomatic: true
+        property string updateKind: "package"
+        function checkForUpdates() {}
+        function skipUpdate() {}
+        function setUpdateAutomatic(enabled) {}
         property bool openSetupOnStart: false
         function checkSystemFiles() {}
         property bool connected: true

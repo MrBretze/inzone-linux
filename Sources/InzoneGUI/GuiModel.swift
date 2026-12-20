@@ -76,11 +76,22 @@ public final class GuiModel {
     /// Gear Lever or another AppImage manager starts this AppImage and owns its menu entry and updates.
     public var bundleManaged: Bool = false
     public var openSetupOnStart: Bool = false
+    /// idle, checking, available, current, skipped, disabled, unavailable or error.
+    public var updateStage: String = "idle"
+    public var updateVersion: String = ""
+    public var updateNotes: String = ""
+    public var updateURL: String = ""
+    public var updatePublished: String = ""
+    public var updateDetail: String = ""
+    public var updateAutomatic: Bool = true
+    /// managed (an AppImage manager such as Gear Lever), bundle (AppImage or tarball) or package (.deb, .rpm).
+    public var updateKind: String = "package"
     private let setup = DesktopSetup()
     private let bundle = DesktopBundle()
     private var bundleContext = DesktopBundle.context()
     private var bundleWasFresh = false
     private var bundleAutomatic = false
+    private let updates = DesktopUpdates()
     private let systemRepair = DesktopSystemRepair()
     private let worker = DesktopWorker()
     private var connectionError = false
@@ -90,10 +101,55 @@ public final class GuiModel {
         bundleVersion = bundleContext.bundleVersion ?? ""
         bundleManaged = bundleContext.managedAppImage
         openSetupOnStart = CommandLine.arguments.contains("--open-setup")
+        updateKind = bundleContext.managedAppImage ? "managed" : bundleContext.isBundle ? "bundle" : "package"
         if bundleContext.updatesAutomatically {
             bundleAutomatic = true
             installBundle()
         }
+        let arguments = CommandLine.arguments
+        let environment = ProcessInfo.processInfo.environment
+        // Tests and smoke runs never reach the network.
+        if !arguments.contains("--smoke-test"), !arguments.contains("--screenshot"),
+           (environment["INZONE_NO_UPDATE_CHECK"] ?? "").isEmpty {
+            startUpdateCheck(force: false)
+        }
+    }
+
+    private var updateTools: URL { DesktopUpdates.tools(executableDirectory: bundleContext.executableDirectory) }
+
+    private func startUpdateCheck(force: Bool) {
+        guard !updates.isRunning else { return }
+        // Only builds configured with INZONE_RELEASE_REPOSITORY ship release.json; others never check.
+        let channel = bundleContext.executableDirectory.deletingLastPathComponent()
+            .appendingPathComponent("share/inzone-linux/release.json")
+        guard FileManager.default.fileExists(atPath: channel.path),
+              FileManager.default.isExecutableFile(atPath: updateTools.path) else {
+            updateStage = "unavailable"
+            return
+        }
+        do {
+            try updates.start(tools: updateTools, force: force)
+            updateStage = "checking"
+            updateDetail = ""
+        } catch {
+            updateStage = force ? "error" : "unavailable"
+            updateDetail = error.localizedDescription
+        }
+    }
+
+    /// Checks now, even when automatic checks are off or this version was skipped.
+    public func checkForUpdates() { startUpdateCheck(force: true) }
+
+    /// Stops offering the shown release; a later one is offered again.
+    public func skipUpdate() {
+        guard !updateVersion.isEmpty else { return }
+        DesktopUpdates.save(tools: updateTools, arguments: ["--skip", updateVersion])
+        updateStage = "skipped"
+    }
+
+    public func setUpdateAutomatic(enabled: Bool) {
+        updateAutomatic = enabled
+        DesktopUpdates.save(tools: updateTools, arguments: ["--automatic", enabled ? "on" : "off"])
     }
 
     public func installBundle() {
@@ -197,6 +253,18 @@ public final class GuiModel {
                 if result.stage == "done" { notice = "INZONE was updated to \(bundleVersion)." }
                 else { errorMessage = "The automatic update stopped: \(result.detail)" }
             }
+        }
+        if let outcome = updates.result() {
+            if let automatic = outcome.automatic { updateAutomatic = automatic }
+            if let release = outcome.release {
+                updateVersion = release.version
+                updateNotes = release.notes
+                updateURL = release.url
+                updatePublished = release.published
+            }
+            updateDetail = outcome.detail
+            // Automatic checks fail quietly; only a requested check reports an error.
+            updateStage = outcome.status == "error" && !outcome.forced ? "idle" : outcome.status
         }
         if let result = systemRepair.result() {
             systemRepairStage = result.stage

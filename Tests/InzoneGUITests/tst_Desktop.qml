@@ -36,6 +36,20 @@ TestCase {
         property string bundleDetail: ""
         property string bundleVersion: "0.2.0"
         property bool bundleManaged: false
+        property string updateStage: "unavailable"
+        property string updateVersion: ""
+        property string updateNotes: ""
+        property string updateURL: ""
+        property string updatePublished: ""
+        property string updateDetail: ""
+        property bool updateAutomatic: true
+        property string updateKind: "package"
+        property int updateChecks: 0
+        property var skippedVersions: []
+        property var automaticChanges: []
+        function checkForUpdates() { updateChecks++; updateStage = "checking"; }
+        function skipUpdate() { skippedVersions = skippedVersions.concat([updateVersion]); updateStage = "skipped"; }
+        function setUpdateAutomatic(enabled) { automaticChanges = automaticChanges.concat([enabled]); updateAutomatic = enabled; }
         property bool openSetupOnStart: false
         property int installRequests: 0
         property int launchRequests: 0
@@ -93,6 +107,16 @@ TestCase {
         mockBackend.bundleStage = "none";
         mockBackend.bundleDetail = "";
         mockBackend.bundleManaged = false;
+        mockBackend.updateStage = "unavailable";
+        mockBackend.updateVersion = "";
+        mockBackend.updateNotes = "";
+        mockBackend.updateURL = "";
+        mockBackend.updatePublished = "";
+        mockBackend.updateAutomatic = true;
+        mockBackend.updateKind = "package";
+        mockBackend.updateChecks = 0;
+        mockBackend.skippedVersions = [];
+        mockBackend.automaticChanges = [];
         mockBackend.installRequests = 0;
         mockBackend.launchRequests = 0;
         mockBackend.stateJSON = JSON.stringify(fixture());
@@ -912,6 +936,55 @@ TestCase {
         tryCompare(dialog, "opened", false);
         tryCompare(control("setupDialog"), "opened", true);
         compare(mockBackend.launchRequests, 0);
+    }
+    function test_newReleaseShowsNotesAndCanBeSkipped() {
+        mockBackend.updateVersion = "0.2.0";
+        mockBackend.updateNotes = "## Changes\n- Faster setup";
+        mockBackend.updateURL = "https://github.com/owner/inzone-linux/releases/tag/v0.2.0";
+        mockBackend.updatePublished = "2026-12-21T10:00:00Z";
+        mockBackend.updateStage = "available";
+        let dialog = control("updateDialog");
+        tryCompare(dialog, "opened", true);
+        compare(dialog.title, "INZONE 0.2.0 is available");
+        verify(control("updateNotes").text.indexOf("Faster setup") >= 0);
+        verify(control("updateSummary").text.indexOf("2026-12-21") >= 0);
+        compare(control("downloadUpdateButton").text, "Download");
+        mouseClick(control("skipUpdateButton"));
+        tryCompare(dialog, "opened", false);
+        compare(mockBackend.skippedVersions, ["0.2.0"]);
+        openSettings();
+        tryCompare(control("updatesSection"), "visible", true);
+        verify(control("showUpdateButton").visible);
+        mouseClick(control("showUpdateButton"));
+        tryCompare(dialog, "opened", true);
+        mouseClick(control("laterUpdateButton"));
+        tryCompare(dialog, "opened", false);
+    }
+    function test_updateWaitsForOpenDialogsAndSettingsControlChecks() {
+        mockBackend.bundleStage = "available";
+        tryCompare(control("installDialog"), "opened", true);
+        mockBackend.updateKind = "managed";
+        mockBackend.updateVersion = "0.2.0";
+        mockBackend.updateStage = "available";
+        verify(!control("updateDialog").opened);
+        mouseClick(control("dismissInstallButton"));
+        tryCompare(control("updateDialog"), "opened", true);
+        compare(control("downloadUpdateButton").text, "View release");
+        mouseClick(control("laterUpdateButton"));
+        tryCompare(control("updateDialog"), "opened", false);
+        openSettings();
+        // Keyboard activation reaches controls that a scaled window scrolls out of view.
+        control("checkUpdatesButton").forceActiveFocus();
+        keyClick(Qt.Key_Space);
+        compare(mockBackend.updateChecks, 1);
+        verify(!control("checkUpdatesButton").enabled);
+        control("automaticUpdatesAction").forceActiveFocus();
+        keyClick(Qt.Key_Space);
+        compare(mockBackend.automaticChanges, [false]);
+    }
+    function test_buildsWithoutReleaseRepositoryHideUpdates() {
+        openSettings();
+        verify(!control("updatesSection").visible);
     }
     function test_bundleInstallErrorOffersRetryAndSettingsEntry() {
         mockBackend.bundleStage = "update";

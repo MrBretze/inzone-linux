@@ -184,6 +184,17 @@ Files that differ are backed up under
 them. Units written by `setup` from an installed bundle use the stable
 `current/bin/inzone-profile` path so updates do not break them.
 
+`inzone-tools check-update` reads `share/inzone-linux/release.json` next to its
+executable (`{"format": 1, "repository": "OWNER/REPOSITORY", "version": ...}`,
+written by CMake when `INZONE_RELEASE_REPOSITORY` is set) and asks
+`https://api.github.com/repos/OWNER/REPOSITORY/releases/latest` for the latest
+release. It prints JSON with `status` (`unavailable`, `disabled`, `current`,
+`skipped` or `available`), the current version and the release version, page,
+date and cleaned notes. Without `--force` it makes no request when automatic
+checks are off and reports a skipped version as `skipped`; `--skip VERSION` and
+`--automatic on|off` only save those choices in
+`~/.config/inzone-h9-ii/updates.json`. It never downloads or installs anything.
+
 `inzone-tools install-udev-rule` is the only step that needs administrator
 rights. It runs a fixed `/bin/sh` script through `pkexec`, passing the
 compiled-in rule on standard input with its SHA-256; the script verifies the

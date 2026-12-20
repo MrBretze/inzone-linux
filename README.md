@@ -144,6 +144,9 @@ On Wayland, the navigation and workspace tint the desktop behind the window.
 KWin blurs the background when its Blur effect is enabled. The toolbar also
 softens settings as they scroll underneath. **Settings → Appearance** offers system, light
 and dark themes and a **Reduce transparency** option.
+Release builds look for a newer GitHub release on start and show its notes;
+**Settings → Updates** checks on demand or turns this off (see
+[update notifications](docs/gui.md#update-notifications)).
 [Fluent 2](https://fluent2.microsoft.design/)
 
 ![The desktop background showing through INZONE Control beside the sound profile and equalizer](docs/images/inzone-control.png)

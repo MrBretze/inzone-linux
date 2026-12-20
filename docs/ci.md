@@ -135,7 +135,12 @@ smoke-tested on openSUSE Tumbleweed locally; CI covers Fedora only.
 Pushing a tag that starts with `v`, for example `v0.1.0`, runs the `release`
 job after the Debian and portable jobs all succeed. It downloads their
 artifacts and publishes a GitHub release with the AppImage and its `.zsync` file, tarball, RPM, both
-`.deb` files, a combined `SHA256SUMS`, and generated notes. A tag with a hyphen,
+`.deb` files, a combined `SHA256SUMS`, and notes that
+`scripts/ci/release-notes.py` writes from the commit subjects since the previous
+`v*` tag, grouped as New, Fixes and Other changes, without `ci`, `test`, `chore`,
+`build` and `style` commits. The desktop application shows these notes in its
+update window, because every package, the AppImage and the tarball are built
+with `-DINZONE_RELEASE_REPOSITORY` set to the repository that runs the workflow. A tag with a hyphen,
 such as `v0.2.0-rc1`, publishes a prerelease. Only this job has write access to
 repository contents.
 

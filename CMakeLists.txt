@@ -98,7 +98,7 @@ qt_add_resources(InzoneGuiRuntime inzone_icons
 )
 
 add_executable(inzone-gui Sources/InzoneGUI/App.swift Sources/InzoneGUI/GuiModel.swift Sources/InzoneGUI/DesktopSetup.swift
-    Sources/InzoneGUI/DesktopSystemRepair.swift Sources/InzoneGUI/DesktopBundle.swift
+    Sources/InzoneGUI/DesktopSystemRepair.swift Sources/InzoneGUI/DesktopBundle.swift Sources/InzoneGUI/DesktopUpdates.swift
     Sources/InzoneToolsCore/SetupDirectories.swift)
 target_link_libraries(inzone-gui PRIVATE QtBridge InzoneDBus InzoneGuiRuntime)
 target_compile_options(inzone-gui PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>")
@@ -185,6 +185,19 @@ install(PROGRAMS "${INZONE_SERVICE_BINARY}" DESTINATION "${CMAKE_INSTALL_BINDIR}
 install(DIRECTORY gui/qml/ DESTINATION "${CMAKE_INSTALL_DATADIR}/inzone-linux/gui")
 install(FILES gui/dev.zeroday0619.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES gui/dev.zeroday0619.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+
+# Release builds name the GitHub repository whose releases the desktop application checks for
+# updates (`inzone-tools check-update`); without it no update check is ever made.
+set(INZONE_RELEASE_REPOSITORY "" CACHE STRING "GitHub OWNER/REPOSITORY checked for newer releases; empty disables update checks")
+if(INZONE_RELEASE_REPOSITORY)
+    if(NOT INZONE_RELEASE_REPOSITORY MATCHES "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+        message(FATAL_ERROR "INZONE_RELEASE_REPOSITORY must look like OWNER/REPOSITORY.")
+    endif()
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/share/inzone-linux/release.json" CONTENT
+        "{\n  \"format\": 1,\n  \"repository\": \"${INZONE_RELEASE_REPOSITORY}\",\n  \"version\": \"${PROJECT_VERSION}\"\n}\n")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/share/inzone-linux/release.json"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/inzone-linux")
+endif()
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/dev.zeroday0619.service"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/dbus-1/services")
 if(INZONE_DEBIAN_PACKAGE)
@@ -228,6 +241,7 @@ if(BUILD_TESTING)
         "HOME=${INZONE_TEST_HOME}"
         "XDG_CONFIG_HOME=${INZONE_TEST_HOME}/.config"
         "XDG_DATA_HOME=${INZONE_TEST_HOME}/.local/share"
+        "INZONE_NO_UPDATE_CHECK=1"
     )
     add_test(NAME inzone-gui-smoke
         COMMAND "${INZONE_DBUS_RUN_SESSION}" -- "$<TARGET_FILE:inzone-gui>" --smoke-test)
@@ -358,6 +372,8 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/Tests/InzoneServiceTests/Fixtures/session_bus.py"
             "${INZONE_SERVICE_BINARY}" "$<TARGET_FILE:InzoneDBusTestClient>" "$<TARGET_FILE:inzone-gui>")
     set_tests_properties(inzone-dbus-integration PROPERTIES TIMEOUT 30)
+    # The desktop application must not reach GitHub from tests.
+    set_tests_properties(inzone-gui-installer-paths inzone-dbus-integration PROPERTIES ENVIRONMENT "INZONE_NO_UPDATE_CHECK=1")
 endif()
 
 if(INZONE_DEBIAN_PACKAGE)

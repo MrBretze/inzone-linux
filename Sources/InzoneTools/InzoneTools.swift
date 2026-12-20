@@ -40,6 +40,11 @@ struct InzoneToolsCommand {
       Adds launchers, the menu entry, D-Bus activation, the control unit and a PipeWire LADSPA_PATH drop-in.
       --restart-audio restarts PipeWire when the LADSPA_PATH drop-in changed.
       --no-desktop-entry leaves the menu entry to an AppImage manager such as Gear Lever.
+    check-update        Look for a newer release on GitHub and print the result as JSON
+      --force --skip VERSION --automatic on|off --home DIRECTORY
+      Builds name their release repository in share/inzone-linux/release.json; others print "unavailable".
+      Without --force nothing is fetched when automatic checks are off, and a skipped version is reported
+      as "skipped". --skip and --automatic only save the choice in ~/.config/inzone-h9-ii/updates.json.
     install-udev-rule   Install the headset udev rule through pkexec (one administrator prompt)
       --check prints installed or missing without changing anything.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
@@ -181,6 +186,32 @@ struct InzoneToolsCommand {
             if result.audioRestarted { print("Restarted PipeWire to load the LADSPA search path.") }
             if result.audioRestartNeeded { print("Restart PipeWire or log out and back in before using output EQ or microphone AGC.") }
             if !UdevRuleInstaller.isInstalled() { print("Next: inzone-tools install-udev-rule (administrator prompt).") }
+        case "check-update":
+            try options.validate(values: ["home", "skip", "automatic"], switches: ["force"])
+            var preferences = UpdatePreferences.load(paths: paths)
+            if options.values["skip"] != nil || options.values["automatic"] != nil {
+                guard !options.switches.contains("force") else {
+                    throw InzoneError.message("--force cannot be combined with --skip or --automatic.")
+                }
+                if let version = options.values["skip"] {
+                    guard UpdateChecker.isVersion(version) else { throw InzoneError.message("--skip needs a version number.") }
+                    preferences.skipped = version
+                }
+                if let automatic = options.values["automatic"] {
+                    guard ["on", "off"].contains(automatic) else { throw InzoneError.message("--automatic takes on or off.") }
+                    preferences.automatic = automatic == "on"
+                }
+                try preferences.save(paths: paths)
+                print("Saved update preferences.")
+                return
+            }
+            let result = try await UpdateChecker.check(
+                channel: ReleaseChannel.load(executable: executable), preferences: preferences,
+                force: options.switches.contains("force"), fetch: UpdateChecker.fetch
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            print(String(decoding: try encoder.encode(result), as: UTF8.self))
         case "install-udev-rule":
             try options.validate(values: [], switches: ["check"])
             if options.switches.contains("check") {

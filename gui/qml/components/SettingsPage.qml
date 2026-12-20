@@ -7,6 +7,7 @@ ColumnLayout {
     required property var app
     signal setupRequested()
     signal installRequested()
+    signal updateRequested()
     spacing: 16
 
     Surface {
@@ -52,6 +53,65 @@ ColumnLayout {
                 iconKind: "folder"
                 primary: true
                 onClicked: page.setupRequested()
+            }
+        }
+    }
+
+    Surface {
+        objectName: "updatesSection"
+        theme: page.app.theme
+        Layout.fillWidth: true
+        // Builds without a release repository never check, so the section stays hidden.
+        visible: page.app.backend.updateStage !== "unavailable"
+        contentItem: ColumnLayout {
+            spacing: 18
+            RowLayout {
+                spacing: 24
+                Layout.fillWidth: true
+                SectionHeading {
+                    objectName: "updateStatus"
+                    theme: page.app.theme
+                    title: "Updates"
+                    description: {
+                        const backend = page.app.backend;
+                        switch (backend.updateStage) {
+                        case "checking": return "Looking for a newer release…";
+                        case "available": case "skipped": return "INZONE " + backend.updateVersion + " is available.";
+                        case "current": return "INZONE is up to date.";
+                        case "error": return backend.updateDetail;
+                        default: return "Check GitHub for a newer release of INZONE.";
+                        }
+                    }
+                    Layout.fillWidth: true
+                }
+                ActionButton {
+                    objectName: "showUpdateButton"
+                    theme: page.app.theme
+                    text: "What's new…"
+                    visible: ["available", "skipped"].indexOf(page.app.backend.updateStage) >= 0
+                    onClicked: page.updateRequested()
+                }
+                ActionButton {
+                    objectName: "checkUpdatesButton"
+                    theme: page.app.theme
+                    text: "Check now"
+                    enabled: page.app.backend.updateStage !== "checking"
+                    onClicked: page.app.backend.checkForUpdates()
+                }
+            }
+            SettingRow {
+                theme: page.app.theme
+                title: "Check when INZONE starts"
+                description: "Show the release notes when a newer version is published."
+                Layout.fillWidth: true
+                VerifiedSwitch {
+                    objectName: "automaticUpdatesAction"
+                    theme: page.app.theme
+                    backend: page.app.backend
+                    Accessible.name: "Check for updates when INZONE starts"
+                    reportedChecked: page.app.backend.updateAutomatic
+                    onToggled: page.app.backend.setUpdateAutomatic(checked)
+                }
             }
         }
     }

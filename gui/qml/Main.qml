@@ -148,6 +148,18 @@ ApplicationWindow {
     Connections {
         target: window.backend
         function onBundleStageChanged() { if (!installDialog.visible) window.offerInstallation(); }
+        function onUpdateStageChanged() {
+            window.updatePending = window.backend.updateStage === "available";
+            window.offerUpdate();
+        }
+    }
+    // A newer release waits until no other dialog is open, then shows once per check.
+    property bool updatePending: false
+    function offerUpdate() {
+        if (!updatePending || installDialog.visible || setupDialog.visible || profileDialog.visible
+            || deleteDialog.visible || updateDialog.visible) return;
+        updatePending = false;
+        updateDialog.open();
     }
     Timer { interval: 100; repeat: true; running: true; onTriggered: backend.poll() }
     Timer { interval: 5000; repeat: true; running: true; onTriggered: { if (!backend.busy) backend.refresh(); } }
@@ -289,6 +301,7 @@ ApplicationWindow {
                             visible: window.currentPage === 5
                             onSetupRequested: setupDialog.open()
                             onInstallRequested: installDialog.open()
+                            onUpdateRequested: updateDialog.open()
                         }
                         Item { Layout.preferredHeight: 16 + window.keyboardInset }
                     }
@@ -334,8 +347,9 @@ ApplicationWindow {
         }
     }
 
-    SetupDialog { id: setupDialog; app: window; parent: dialogArea }
-    InstallDialog { id: installDialog; app: window; parent: dialogArea }
+    SetupDialog { id: setupDialog; app: window; parent: dialogArea; onClosed: window.offerUpdate() }
+    InstallDialog { id: installDialog; app: window; parent: dialogArea; onClosed: window.offerUpdate() }
+    UpdateDialog { id: updateDialog; app: window; parent: dialogArea }
 
     Item {
         id: dialogArea
