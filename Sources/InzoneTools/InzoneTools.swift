@@ -35,6 +35,12 @@ struct InzoneToolsCommand {
       --force confirms an existing installation may be updated with --auto or --installer.
       --download obtains and extracts the pinned assets.
       Setup does not restart audio or replace a user-installed CLI.
+    install-bundle      Install this portable bundle for the desktop user under ~/.local (no root)
+      --bundle DIRECTORY --home DIRECTORY --restart-audio
+      Adds launchers, the menu entry, D-Bus activation, the control unit and a PipeWire LADSPA_PATH drop-in.
+      --restart-audio restarts PipeWire when the LADSPA_PATH drop-in changed.
+    install-udev-rule   Install the headset udev rule through pkexec (one administrator prompt)
+      --check prints installed or missing without changing anything.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
       --home DIRECTORY --binary FILE --payload DIRECTORY
     install             Install application files and configuration for the current user
@@ -144,12 +150,47 @@ struct InzoneToolsCommand {
             try options.validate(values: ["home", "resources", "assets-from", "installer"], switches: ["auto", "download", "force"])
             try await PackagedSetup(options: PackagedSetupOptions(
                 resources: options.url("resources") ?? packageResources,
-                binary: executable.deletingLastPathComponent().appendingPathComponent("inzone-profile"),
+                binary: BundleLayout.stableExecutable(
+                    executable.deletingLastPathComponent().appendingPathComponent("inzone-profile"), home: paths.home
+                ),
                 home: paths.home, assetsFrom: options.url("assets-from"), download: options.switches.contains("download"),
                 installer: options.url("installer"), force: options.switches.contains("force"), automatic: options.switches.contains("auto")
             )).run()
             print("Initialized INZONE desktop-user configuration. Audio services were not restarted.")
             print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
+        case "install-bundle":
+            try options.validate(values: ["home", "bundle"], switches: ["restart-audio"])
+            let bundle = options.url("bundle") ?? executable.deletingLastPathComponent().deletingLastPathComponent()
+            let result = try BundleInstaller(
+                options: BundleInstallOptions(
+                    bundle: bundle, home: paths.home, restartAudio: options.switches.contains("restart-audio")
+                ),
+                activatesSession: shouldRefreshInstalledAudioServices(paths: paths)
+            ).run()
+            let root = BundleLayout.current(home: paths.home)
+            print("Installed INZONE \(result.version) in \(TerminalOutput.escaped(root.path, preservingNewlines: false)).")
+            for file in result.changedFiles { print("Updated ~/\(TerminalOutput.escaped(file, preservingNewlines: false))") }
+            if let backup = result.backup {
+                print("Previous files were saved in \(TerminalOutput.escaped(backup.path, preservingNewlines: false)).")
+            }
+            if result.audioRestarted { print("Restarted PipeWire to load the LADSPA search path.") }
+            if result.audioRestartNeeded { print("Restart PipeWire or log out and back in before using output EQ or microphone AGC.") }
+            if !UdevRuleInstaller.isInstalled() { print("Next: inzone-tools install-udev-rule (administrator prompt).") }
+        case "install-udev-rule":
+            try options.validate(values: [], switches: ["check"])
+            if options.switches.contains("check") {
+                print(UdevRuleInstaller.isInstalled() ? "installed" : "missing")
+                return
+            }
+            guard Glibc.geteuid() != 0 else {
+                throw InzoneError.message("Run install-udev-rule as the desktop user; it asks for administrator rights itself.")
+            }
+            if UdevRuleInstaller.isInstalled() {
+                print("The INZONE udev rule is already installed.")
+                return
+            }
+            try UdevRuleInstaller.install()
+            print("Installed the INZONE udev rule. Reconnect the USB dongle if the headset is not detected.")
         case "install-all":
             try options.validate(values: ["repository", "home", "binary", "payload"])
             let legacyDSPWasActive = try hasLegacyDaemonDSP(paths: paths)
@@ -313,7 +354,7 @@ struct ToolArguments {
                 guard values[key] == nil && !switches.contains(key) else {
                     throw InzoneError.message("Duplicate option: --\(key).")
                 }
-                if ["offline", "download-only", "download", "auto", "force"].contains(key), parts.count == 1 { switches.insert(key) }
+                if ["offline", "download-only", "download", "auto", "force", "restart-audio", "check"].contains(key), parts.count == 1 { switches.insert(key) }
                 else if parts.count == 2 { values[key] = String(parts[1]) }
                 else {
                     index += 1

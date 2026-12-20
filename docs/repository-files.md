@@ -113,6 +113,43 @@ selected filter-chain fragment under `~/.config/inzone-h9-ii/filter-chain.conf.d
 Existing managed files are backed up under
 `~/.local/state/inzone-linux/backups/` before replacement.
 
+### Portable bundle installation (experimental)
+
+A portable bundle is a relocatable install prefix with
+`share/inzone-linux/bundle.json` (`{"format": 1, "name": "inzone-linux",
+"version": ...}`). `inzone-tools install-bundle`, run from the bundle, installs
+it for the desktop user without root, which also works on systems whose `/usr`
+is read-only:
+
+- copies the bundle to `~/.local/lib/inzone-linux/<version>/` through a staging
+  directory and points the `current` link at it, keeping only the current and
+  previous versions;
+- links `inzone-gui`, `inzone-profile` and `inzone-tools` from `~/.local/bin`;
+- writes the D-Bus activation file, `inzone-control.service`, the desktop entry
+  and the icon with absolute `current/bin` paths;
+- adds `50-inzone-ladspa.conf` drop-ins for `pipewire.service` and
+  `wireplumber.service` that put `~/.local/lib/ladspa` first in `LADSPA_PATH`, so
+  hardware-node filter graphs find the unversioned `inzone_dsp` plugin that
+  package setup writes there;
+- reloads systemd and D-Bus. `--restart-audio` restarts PipeWire when a drop-in
+  changed.
+
+Files that differ are backed up under
+`~/.local/state/inzone-linux/backups/bundle-<stamp>/`; a failed write restores
+them. Units written by `setup` from an installed bundle use the stable
+`current/bin/inzone-profile` path so updates do not break them.
+
+`inzone-tools install-udev-rule` is the only step that needs administrator
+rights. It runs a fixed `/bin/sh` script through `pkexec`, passing the
+compiled-in rule on standard input with its SHA-256; the script verifies the
+digest, moves the rule into `/etc/udev/rules.d/` atomically and triggers
+`hidraw` devices. `--check` reports whether an identical rule is already in
+`/etc/udev/rules.d`, `/usr/lib/udev/rules.d` or `/lib/udev/rules.d`.
+
+`InzonePaths` resolves the home directory to its canonical path. On Fedora
+Atomic variants `/home` links to `/var/home`, and the symlink-refusing directory
+walks below the home would otherwise reject it.
+
 ### Audio service lifecycle
 
 `inzone-filter-chain.service` reads its base configuration and active fragment

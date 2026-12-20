@@ -304,6 +304,18 @@ public struct Installer {
     }
 
     static func packagedServiceUnit(_ template: String, executable: URL, command: String) throws -> String {
+        let quoted = try systemdExecutable(executable)
+        var lines = template.components(separatedBy: .newlines)
+        let commands = lines.indices.filter { lines[$0].hasPrefix("ExecStart=") }
+        guard commands.count == 1, let index = commands.first else {
+            throw InzoneError.message("The user service must contain exactly one ExecStart command.")
+        }
+        lines[index] = "ExecStart=\(quoted) \(command)"
+        return lines.joined(separator: "\n")
+    }
+
+    /// Quotes an absolute executable path for a systemd ExecStart line.
+    static func systemdExecutable(_ executable: URL) throws -> String {
         let path = executable.path
         guard path.hasPrefix("/"), !path.contains("\n"), !path.contains("\r"), !path.contains("\0") else {
             throw InzoneError.message("The packaged executable requires an absolute path without control characters.")
@@ -311,14 +323,8 @@ public struct Installer {
         let escaped = path.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
             .replacingOccurrences(of: "%", with: "%%")
-        var lines = template.components(separatedBy: .newlines)
-        let commands = lines.indices.filter { lines[$0].hasPrefix("ExecStart=") }
-        guard commands.count == 1, let index = commands.first else {
-            throw InzoneError.message("The user service must contain exactly one ExecStart command.")
-        }
         // The colon prefix preserves literal dollar signs in installation paths.
-        lines[index] = "ExecStart=:\"\(escaped)\" \(command)"
-        return lines.joined(separator: "\n")
+        return ":\"\(escaped)\""
     }
 
     private func isFile(_ path: URL) -> Bool {

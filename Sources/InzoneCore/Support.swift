@@ -39,7 +39,9 @@ public struct InzonePaths: Sendable {
 
     public init(home: URL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"]
         ?? FileManager.default.homeDirectoryForCurrentUser.path)) {
-        self.home = home.standardizedFileURL
+        // Atomic Fedora variants expose /home as a root-owned link to /var/home; the
+        // symlink-refusing directory walks below the home need its canonical path.
+        self.home = home.standardizedFileURL.resolvingSymlinksInPath()
     }
 }
 

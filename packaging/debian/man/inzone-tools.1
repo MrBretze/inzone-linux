@@ -13,6 +13,12 @@ inzone-tools \- initialize INZONE user configuration and prepare DSP assets
 .B inzone-tools setup --download
 .RI [ options ]
 .br
+.B inzone-tools install-bundle
+.RB [ --restart-audio ]
+.br
+.B inzone-tools install-udev-rule
+.RB [ --check ]
+.br
 .B inzone-tools --help
 .SH DESCRIPTION
 .B inzone-tools
@@ -71,6 +77,38 @@ Exactly one of
 or
 .B --download
 is required.
+.SH PORTABLE BUNDLE
+.B install-bundle
+installs the portable bundle it runs from for the desktop user, without root.
+It copies the bundle to
+.IR ~/.local/lib/inzone-linux/ VERSION ,
+links the executables from
+.IR ~/.local/bin ,
+writes the menu entry, D-Bus activation and
+.B inzone-control.service
+under
+.IR ~/.local/share ,
+and adds PipeWire and WirePlumber drop-ins that put
+.I ~/.local/lib/ladspa
+first in
+.BR LADSPA_PATH .
+Replaced files are backed up under
+.IR ~/.local/state/inzone-linux/backups/ .
+.B --restart-audio
+restarts PipeWire when a drop-in changed.
+.PP
+.B install-udev-rule
+installs the headset udev rule in
+.I /etc/udev/rules.d
+through
+.BR pkexec ,
+the only step that needs administrator rights.
+.B --check
+prints
+.B installed
+or
+.B missing
+without changing anything.
 .SH FILES
 .TP
 .I /usr/share/inzone-linux/setup/

@@ -122,7 +122,7 @@ inzone-profile-auto (process-watch daemon) ────────────�
   pinned INZONE Hub installer, extracts the MSI and CAB with built-in readers (`CompoundFile`, `Cabinet`,
   `Inflate`), and reads
   EQ tables and presets from `inzonehub.dll` metadata/IL (`ManagedAssembly`,
-  `ManagedAssetReader`; no .NET, nothing executed), installs user files with staged atomic publishing.
+  `ManagedAssetReader`; no .NET, nothing executed), installs user files with staged atomic publishing, and installs portable bundles under `~/.local` without root (`BundleInstaller`; only the udev rule goes through `pkexec`).
 - **InzoneDiagnostics**: live PipeWire/LADSPA validation; reviewed outputs land in
   `analysis/*-results.json`.
 
