@@ -13,14 +13,16 @@ struct InzoneToolsCommand {
       --installer FILE --offline --download-only --ilspycmd FILE
       The installed command checks the setup cache and the desktop Downloads folder, then downloads from Sony.
       Use --repository DIRECTORY to read a checkout's catalog and write its assets there.
-      A custom ilspycmd must be a trusted local ELF64 executable for this host architecture.
+      EQ tables and presets are read from managed metadata; .NET is not required.
+      --ilspycmd also writes decompiled sources for review; it must be a trusted local ELF64 executable.
     export-filters PAYLOAD DESTINATION
                         Decode a local Sony HKI/BA filter bank
     export-eq           Extract the Sony 10-band equalizer coefficient tables
     export-presets      Extract Sony presets and immersive equalizer sections
-      --payload DIRECTORY --decompiled DIRECTORY --output DIRECTORY
+      --payload DIRECTORY --output DIRECTORY [--decompiled DIRECTORY]
+      Reads managed metadata by default; --decompiled parses ILSpy sources instead.
     export-inventory    Inventory non-account managed sources and catalog firmware artifacts
-      --payload DIRECTORY --decompiled DIRECTORY --output FILE
+      --payload DIRECTORY --output FILE [--decompiled DIRECTORY]
     plugin-digest       Print the built DSP plugin SHA-256 for a bound installation
     udev-rule-digest    Print the udev rule SHA-256 for a bound installation
     disassemble START END [--input FILE]
@@ -31,7 +33,7 @@ struct InzoneToolsCommand {
       --assets-from requires prepared assets/ and analysis/payload/ directories.
       --auto finds a verified local installer or downloads the pinned release. --installer selects a specific EXE.
       --force confirms an existing installation may be updated with --auto or --installer.
-      --download obtains pinned assets and ilspycmd; requires 7-Zip and .NET 10.
+      --download obtains and extracts the pinned assets; requires 7-Zip.
       Setup does not restart audio or replace a user-installed CLI.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
       --home DIRECTORY --binary FILE --payload DIRECTORY
@@ -104,19 +106,21 @@ struct InzoneToolsCommand {
                                   destination: ToolArguments.path(options.positional[1]))
         case "export-eq", "export-presets":
             try options.validate(values: ["repository", "payload", "decompiled", "output"])
-            if command == "export-eq" {
-                try AssetExport.equalizerTables(payload: payload, decompiled: decompiled, destination: destination)
-            } else {
-                try AssetExport.presets(payload: payload, decompiled: decompiled, destination: destination)
+            switch (command == "export-eq", options.url("decompiled") != nil) {
+            case (true, true): try AssetExport.equalizerTables(payload: payload, decompiled: decompiled, destination: destination)
+            case (true, false): try AssetExport.equalizerTables(payload: payload, destination: destination)
+            case (false, true): try AssetExport.presets(payload: payload, decompiled: decompiled, destination: destination)
+            case (false, false): try AssetExport.presets(payload: payload, destination: destination)
             }
             let escapedDestination = TerminalOutput.escaped(destination.path, preservingNewlines: false)
             print("Exported \(command == "export-eq" ? "equalizer tables" : "Sony presets") to \(escapedDestination).")
         case "export-inventory":
             try options.validate(values: ["repository", "payload", "decompiled", "output"])
             let output = options.url("output") ?? repository.appendingPathComponent("analysis/reverse-engineering-inventory.json")
+            let explicitDecompiled = options.url("decompiled") == nil ? nil : decompiled
             try AssetExport.reverseEngineeringInventory(
-                payload: payload, decompiled: decompiled,
-                decompilerVersion: AssetFetcher.decompilerVersion, destination: output
+                payload: payload, decompiled: explicitDecompiled,
+                decompilerVersion: explicitDecompiled == nil ? nil : AssetFetcher.decompilerVersion, destination: output
             )
             print("Exported reverse-engineering inventory to \(TerminalOutput.escaped(output.path, preservingNewlines: false)).")
         case "disassemble":
