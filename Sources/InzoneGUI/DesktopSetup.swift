@@ -53,8 +53,7 @@ final class DesktopSetup {
             let handle = try FileHandle(forWritingTo: errors)
             errorFile = handle
             let task = Process()
-            let executable = URL(fileURLWithPath: "/proc/self/exe").resolvingSymlinksInPath()
-            task.executableURL = executable.deletingLastPathComponent().appendingPathComponent("inzone-tools")
+            task.executableURL = DesktopBundle.context().toolsExecutable
             task.arguments = ["setup"] + source.arguments + (confirmed ? ["--force"] : [])
             task.standardInput = FileHandle.nullDevice
             task.standardOutput = FileHandle.nullDevice

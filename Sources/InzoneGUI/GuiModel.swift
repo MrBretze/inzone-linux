@@ -69,12 +69,45 @@ public final class GuiModel {
     public var setupDetail: String = ""
     public var systemRepairStage: String = "idle"
     public var systemRepairDetail: String = ""
+    /// none, installed, available, update, running, done or error; see DesktopBundle.Context.stage.
+    public var bundleStage: String = "none"
+    public var bundleDetail: String = ""
+    public var bundleVersion: String = ""
+    public var openSetupOnStart: Bool = false
     private let setup = DesktopSetup()
+    private let bundle = DesktopBundle()
+    private var bundleContext = DesktopBundle.context()
+    private var bundleWasFresh = false
     private let systemRepair = DesktopSystemRepair()
     private let worker = DesktopWorker()
     private var connectionError = false
 
-    public init() {}
+    public init() {
+        bundleStage = bundleContext.stage
+        bundleVersion = bundleContext.bundleVersion ?? ""
+        openSetupOnStart = CommandLine.arguments.contains("--open-setup")
+    }
+
+    public func installBundle() {
+        guard bundleStage == "available" || bundleStage == "update" || bundleStage == "error",
+              bundleContext.isBundle, !bundleContext.runningFromInstalledCopy,
+              setupStage != "running", systemRepairStage != "running", !busy else { return }
+        bundleWasFresh = bundleContext.installedVersion == nil
+        bundleDetail = ""
+        do {
+            try bundle.start(context: bundleContext)
+            bundleStage = "running"
+        } catch {
+            bundleStage = "error"
+            bundleDetail = error.localizedDescription
+        }
+    }
+
+    /// Starts the installed copy; QML quits this window when it returns true.
+    public func launchInstalled() -> Bool {
+        guard bundleStage == "done" else { return false }
+        return DesktopBundle.launchInstalled(context: bundleContext, openSetup: bundleWasFresh)
+    }
 
     public func installerDirectory(path: String) -> String { DesktopSetup.directory(path) }
 
@@ -85,7 +118,7 @@ public final class GuiModel {
     public func checkSystemFiles() { startSystemRepair(request: false) }
 
     public func repairSystemFiles() {
-        guard systemRepairStage == "required", setupStage != "running", !busy else { return }
+        guard systemRepairStage == "required", setupStage != "running", bundleStage != "running", !busy else { return }
         startSystemRepair(request: true)
     }
 
@@ -103,7 +136,8 @@ public final class GuiModel {
     }
 
     public func startSetup(path: String, confirmed: Bool) {
-        guard setupStage != "running", systemRepairStage != "running", !busy, !confirmed || setupStage == "confirm" else { return }
+        guard setupStage != "running", systemRepairStage != "running", bundleStage != "running", !busy,
+              !confirmed || setupStage == "confirm" else { return }
         setupDetail = ""
         do {
             try setup.start(path: path, confirmed: confirmed)
@@ -146,6 +180,11 @@ public final class GuiModel {
     }
 
     public func poll() {
+        if let result = bundle.result() {
+            bundleContext = DesktopBundle.context()
+            bundleDetail = result.detail
+            bundleStage = result.stage
+        }
         if let result = systemRepair.result() {
             systemRepairStage = result.stage
             systemRepairDetail = result.detail

@@ -81,6 +81,23 @@ sd-bus library.
 | `share/dbus-1/services/dev.zeroday0619.service` | D-Bus activation |
 | `share/systemd/user/inzone-control.service` | User service lifecycle |
 
+## Install from a portable bundle (experimental)
+
+When `inzone-gui` runs from a portable bundle (a directory or AppImage with
+`share/inzone-linux/bundle.json`) that is not yet installed for the user, it
+opens **Install INZONE on this computer**. **Install** runs
+`inzone-tools install-bundle --restart-audio`, which copies the bundle under
+`~/.local/lib/inzone-linux/` and adds the menu entry, D-Bus activation and
+PipeWire `LADSPA_PATH` drop-ins without administrator rights; desktop audio
+restarts once. **Open installed INZONE** then starts the installed copy, with
+headset setup open after a first installation, and closes the portable one.
+A bundle with a different version than the installed one offers **Update**.
+**Not now** leaves the offer in **Settings → Installation**.
+
+From a bundle, **Repair system files…** in the setup dialog installs only the
+headset udev rule, through `inzone-tools install-udev-rule` and `pkexec`.
+`inzone-gui --open-setup` opens headset setup on start.
+
 ## Initialize from an INZONE Hub installer
 
 Open **Settings → Set up headset** and select **Set up** with the installer field empty.

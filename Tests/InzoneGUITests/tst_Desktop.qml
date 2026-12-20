@@ -32,6 +32,14 @@ TestCase {
             setupStage = existingSetup && !confirmed ? "confirm" : "running";
         }
         function dismissSetupConfirmation() { setupStage = "idle"; }
+        property string bundleStage: "none"
+        property string bundleDetail: ""
+        property string bundleVersion: "0.2.0"
+        property bool openSetupOnStart: false
+        property int installRequests: 0
+        property int launchRequests: 0
+        function installBundle() { installRequests++; bundleStage = "running"; }
+        function launchInstalled() { launchRequests++; return false; }
         function installerDirectory(path) {
             return JSON.stringify({path: "/tmp", parent: "/", entries: [{name: "INZONE Hub.exe", path: "/tmp/INZONE Hub.exe", directory: false}]});
         }
@@ -81,6 +89,10 @@ TestCase {
         mockBackend.systemRepairDetail = "";
         mockBackend.repairRequests = 0;
         mockBackend.existingSetup = false;
+        mockBackend.bundleStage = "none";
+        mockBackend.bundleDetail = "";
+        mockBackend.installRequests = 0;
+        mockBackend.launchRequests = 0;
         mockBackend.stateJSON = JSON.stringify(fixture());
         desktop = desktopComponent.createObject(null);
         verify(desktop !== null);
@@ -854,5 +866,48 @@ TestCase {
         dialog.accept();
         compare(mockBackend.calls[1].method, "DeleteProfile");
         compare(mockBackend.calls[1].first, "custom-studio");
+    }
+    function test_packagedInstallationOffersNoBundleInstall() {
+        openSettings();
+        verify(!control("installSection").visible);
+        verify(!control("installDialog").opened);
+    }
+    function test_portableBundleOffersInstallationAndRelaunch() {
+        mockBackend.bundleStage = "available";
+        let dialog = control("installDialog");
+        tryCompare(dialog, "opened", true);
+        compare(dialog.title, "Install INZONE on this computer");
+        let install = control("startInstallButton");
+        compare(install.text, "Install");
+        mouseClick(install);
+        compare(mockBackend.installRequests, 1);
+        tryCompare(control("dismissInstallButton"), "enabled", false);
+        tryCompare(install, "enabled", false);
+        mockBackend.bundleDetail = "INZONE is installed for your user and now opens from the applications menu.";
+        mockBackend.bundleStage = "done";
+        let open = control("openInstalledButton");
+        tryCompare(open, "visible", true);
+        verify(!install.visible);
+        compare(dialog.title, "INZONE is installed");
+        mouseClick(open);
+        compare(mockBackend.launchRequests, 1);
+        // The mock refuses the launch, so this window stays open.
+        verify(desktop.visible);
+    }
+    function test_bundleInstallErrorOffersRetryAndSettingsEntry() {
+        mockBackend.bundleStage = "update";
+        let dialog = control("installDialog");
+        tryCompare(dialog, "opened", true);
+        compare(control("startInstallButton").text, "Update");
+        mockBackend.bundleDetail = "Cannot switch the current bundle.";
+        mockBackend.bundleStage = "error";
+        tryCompare(control("installStatus"), "text", "Cannot switch the current bundle.");
+        compare(control("startInstallButton").text, "Retry");
+        mouseClick(control("dismissInstallButton"));
+        tryCompare(dialog, "opened", false);
+        openSettings();
+        tryCompare(control("installSection"), "visible", true);
+        mouseClick(control("installButton"));
+        tryCompare(dialog, "opened", true);
     }
 }

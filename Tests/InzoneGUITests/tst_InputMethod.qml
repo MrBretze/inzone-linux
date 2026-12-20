@@ -15,6 +15,10 @@ TestCase {
         property string setupDetail: ""
         property string systemRepairStage: "idle"
         property string systemRepairDetail: ""
+        property string bundleStage: "none"
+        property string bundleDetail: ""
+        property string bundleVersion: ""
+        property bool openSetupOnStart: false
         function checkSystemFiles() {}
         property bool connected: true
         property bool busy: false

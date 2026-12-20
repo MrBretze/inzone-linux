@@ -42,6 +42,7 @@ ApplicationWindow {
     readonly property var deviceFields: device.fields || {}
     readonly property var hostLevels: state.host_levels || {}
     readonly property bool canChange: backend.connected && !backend.busy && backend.setupStage !== "running"
+        && backend.bundleStage !== "running"
     readonly property bool canChangeDevice: canChange && device.connected === true
     readonly property var pages: [
         {title: "Sound", icon: "sound"},
@@ -133,7 +134,20 @@ ApplicationWindow {
         contentScroll.contentItem.contentY = 0;
         revealFocusedControl();
     })
-    Component.onCompleted: { synchronizeSelection(); backend.refresh(); }
+    Component.onCompleted: {
+        synchronizeSelection();
+        backend.refresh();
+        if (!offerInstallation() && backend.openSetupOnStart) setupDialog.open();
+    }
+    function offerInstallation() {
+        if (backend.bundleStage !== "available" && backend.bundleStage !== "update") return false;
+        installDialog.open();
+        return true;
+    }
+    Connections {
+        target: window.backend
+        function onBundleStageChanged() { if (!installDialog.visible) window.offerInstallation(); }
+    }
     Timer { interval: 100; repeat: true; running: true; onTriggered: backend.poll() }
     Timer { interval: 5000; repeat: true; running: true; onTriggered: { if (!backend.busy) backend.refresh(); } }
     Shortcut { sequence: "Ctrl+R"; onActivated: { if (!backend.busy) backend.refresh(); } }
@@ -273,6 +287,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             visible: window.currentPage === 5
                             onSetupRequested: setupDialog.open()
+                            onInstallRequested: installDialog.open()
                         }
                         Item { Layout.preferredHeight: 16 + window.keyboardInset }
                     }
@@ -319,6 +334,7 @@ ApplicationWindow {
     }
 
     SetupDialog { id: setupDialog; app: window; parent: dialogArea }
+    InstallDialog { id: installDialog; app: window; parent: dialogArea }
 
     Item {
         id: dialogArea

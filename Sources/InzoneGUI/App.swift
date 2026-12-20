@@ -12,11 +12,12 @@ struct InzoneApplication: QApp {
         let arguments = CommandLine.arguments
         if arguments.contains("--help") {
             print("""
-            Usage: inzone-gui [--smoke-test] [--screenshot PATH] [--diagnostics PATH]
+            Usage: inzone-gui [--smoke-test] [--screenshot PATH] [--diagnostics PATH] [--open-setup]
             --smoke-test validates a visible window and exits after two seconds.
             --screenshot saves the application window without capturing other applications.
             --diagnostics writes Qt platform, application identity, screen, and rendering metadata.
             Use - as the diagnostics path to write JSON to standard output.
+            --open-setup opens headset setup after the window appears.
             Native Wayland is selected automatically in Wayland sessions.
             QT_QPA_PLATFORM and Qt's -platform option override automatic platform selection.
             """)

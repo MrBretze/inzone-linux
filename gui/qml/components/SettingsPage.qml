@@ -6,7 +6,33 @@ ColumnLayout {
     objectName: "settingsPage"
     required property var app
     signal setupRequested()
+    signal installRequested()
     spacing: 16
+
+    Surface {
+        objectName: "installSection"
+        theme: page.app.theme
+        Layout.fillWidth: true
+        visible: ["available", "update", "running", "error", "done"].indexOf(page.app.backend.bundleStage) >= 0
+        contentItem: RowLayout {
+            spacing: 24
+            SectionHeading {
+                theme: page.app.theme
+                title: "Installation"
+                description: page.app.backend.bundleStage === "done"
+                    ? "INZONE is installed for your user."
+                    : "This portable copy of INZONE " + page.app.backend.bundleVersion + " is not installed for your user yet."
+                Layout.fillWidth: true
+            }
+            ActionButton {
+                objectName: "installButton"
+                theme: page.app.theme
+                text: page.app.backend.bundleStage === "update" ? "Update…" : "Install…"
+                visible: page.app.backend.bundleStage !== "done"
+                onClicked: page.installRequested()
+            }
+        }
+    }
 
     Surface {
         theme: page.app.theme
