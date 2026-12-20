@@ -76,6 +76,7 @@ Dialog {
             spacing: 8
             model: dialog.filteredComponents
             boundsBehavior: Flickable.StopAtBounds
+            WheelScroller { flickable: dependencyList }
             keyNavigationEnabled: true
             activeFocusOnTab: true
             Accessible.name: "Dependencies"
@@ -172,6 +173,7 @@ Dialog {
             clip: true
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            WheelScroller { flickable: licenseScroll.contentItem; scrollBar: licenseScroll.ScrollBar.vertical }
             TextArea {
                 id: licenseText
                 objectName: "dependencyLicenseText"

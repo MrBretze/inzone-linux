@@ -35,6 +35,7 @@ Dialog {
         implicitHeight: form.implicitHeight
         contentWidth: availableWidth
         clip: true
+        WheelScroller { flickable: formScroll.contentItem; scrollBar: formScroll.ScrollBar.vertical }
         ColumnLayout {
             id: form
             width: formScroll.availableWidth
@@ -93,6 +94,7 @@ Dialog {
                 Layout.preferredHeight: Math.min(statusLabel.implicitHeight, 64)
                 visible: statusLabel.text.length > 0
                 contentWidth: availableWidth
+                WheelScroller { flickable: statusView.contentItem; scrollBar: statusView.ScrollBar.vertical }
                 clip: true
                 Label {
                     id: statusLabel
@@ -193,6 +195,7 @@ Dialog {
                 Keys.onReturnPressed: { if (currentIndex >= 0) browser.choose(model[currentIndex]); }
                 Keys.onEnterPressed: { if (currentIndex >= 0) browser.choose(model[currentIndex]); }
                 ScrollBar.vertical: ScrollBar {}
+                WheelScroller { flickable: files }
                 delegate: ItemDelegate {
                     required property var modelData
                     required property int index

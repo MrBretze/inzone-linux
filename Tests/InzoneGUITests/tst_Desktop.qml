@@ -855,4 +855,31 @@ TestCase {
         compare(mockBackend.calls[1].method, "DeleteProfile");
         compare(mockBackend.calls[1].first, "custom-studio");
     }
+    function test_highResolutionWheelScrollsAFullNotch() {
+        var viewport = control("contentScroll").contentItem;
+        var notch = Math.max(1, Qt.styleHints.wheelScrollLines) * 24;
+        tryVerify(function() { return viewport.contentHeight > viewport.height + notch * 3; });
+        var scrollBar = control("contentScroll").ScrollBar.vertical;
+        var x = viewport.width / 2;
+        var y = viewport.height / 2;
+        var patterns = [[120, 1], [15, 8]];
+        for (var i = 0; i < patterns.length; i++) {
+            viewport.contentY = 0;
+            for (var n = 0; n < patterns[i][1]; n++)
+                mouseWheel(viewport, x, y, 0, -patterns[i][0]);
+            verify(scrollBar.active, "the scroll bar shows while the wheel scrolls");
+            tryCompare(viewport, "contentY", notch, 1000, "wheel steps of " + patterns[i][0]);
+            wait(200); // let the scroll animation finish before the next pattern
+        }
+        // The header floats over the page; scrolling over it moves the page too.
+        var header = control("headerRow");
+        mouseWheel(header, header.width / 2, header.height / 2, 0, -120);
+        tryCompare(viewport, "contentY", notch * 2);
+        mouseWheel(viewport, x, y, 0, 240);
+        tryCompare(viewport, "contentY", 0);
+        mouseWheel(viewport, x, y, 0, 120);
+        wait(200);
+        compare(viewport.contentY, 0, "the page does not scroll past its top");
+        tryCompare(scrollBar, "active", false);
+    }
 }

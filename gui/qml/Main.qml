@@ -234,6 +234,7 @@ ApplicationWindow {
                     clip: true
                     contentWidth: availableWidth
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    WheelScroller { flickable: contentScroll.contentItem; scrollBar: contentScroll.ScrollBar.vertical }
                     ColumnLayout {
                         width: contentScroll.availableWidth - window.pageMargin * 2
                         x: window.pageMargin
