@@ -232,6 +232,8 @@ jobs:
 
       - name: Run audio and bundle tests
         run: |
+          # PackagedSetupTests copy the free DSP plugin, so build it first, as the Debian job does.
+          make -C native SWIFTC="$SWIFT_TOOLCHAIN/usr/bin/swiftc" 2>&1 | tee "$LOG_DIRECTORY/dsp.log"
           export PATH="$SWIFT_TOOLCHAIN/usr/bin:$PATH"
           swift test --jobs 2 --scratch-path "$RUNNER_TEMP/portable-tests" \
             --filter 'AudioStackRequirementsTests|SupportTests|DeviceTests|BundleInstallerTests|PackagedSetupTests' \
