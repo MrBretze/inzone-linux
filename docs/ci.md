@@ -1,14 +1,16 @@
 # Package CI
 
 The [packages workflow](../.github/workflows/packages.yml) is
-configured to build and verify amd64 packages on push, pull request, and manual
-`workflow_dispatch` events. It uses GitHub-hosted `ubuntu-24.04` runners and
+configured to build and verify amd64 packages when a `v*` tag is pushed and on
+manual `workflow_dispatch` runs. Ordinary pushes and pull requests do not run it,
+because a full packaging run takes about an hour. It uses GitHub-hosted `ubuntu-24.04` runners and
 requires no repository secrets or self-hosted runner.
 
 ## Run a build
 
-Push a commit or open a pull request to trigger the workflow. For a manual run,
-open **Actions → Debian packages → Run workflow** in GitHub.
+To build packages without publishing a release, open **Actions → Packages →
+Run workflow** in GitHub, or run `gh workflow run packages.yml --ref BRANCH`.
+Pushing a `v*` tag builds the same packages and then publishes the release.
 
 Each run has two package jobs:
 

@@ -129,8 +129,8 @@ installation leaves Sony assets and user configuration to the explicit
 `inzone-tools setup` command and does not restart audio. See
 [Debian packaging](docs/debian.md) for prerequisites, installation, and setup.
 
-The [packages workflow](.github/workflows/packages.yml) is configured for push,
-pull request, and manual runs. Successful jobs upload the `.deb` files, an
+The [packages workflow](.github/workflows/packages.yml) runs for `v*` tags and
+manual runs. Successful jobs upload the `.deb` files, an
 AppImage, a tarball, an RPM, checksums, and verification logs; a `v*` tag
 publishes them as a GitHub release. See [package CI](docs/ci.md) for the artifacts,
 local reproduction commands, and the distinction between local checks and
