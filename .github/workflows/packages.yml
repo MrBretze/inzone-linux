@@ -165,10 +165,20 @@ jobs:
           retention-days: 14
 
   portable:
-    name: AppImage, tarball and RPM x86_64
+    name: ${{ matrix.label }} x86_64
     needs: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - format: appimage
+            label: AppImage
+          - format: tarball
+            label: Tarball
+          - format: rpm
+            label: RPM
     defaults:
       run:
         shell: bash
@@ -189,6 +199,7 @@ jobs:
             printf 'DIST_DIRECTORY=%s/dist\n' "$RUNNER_TEMP"
             printf 'RPM_DIRECTORY=%s/rpm-build\n' "$RUNNER_TEMP"
             printf 'LOG_DIRECTORY=%s/portable-logs\n' "$RUNNER_TEMP"
+            printf 'FORMAT=%s\n' "${{ matrix.format }}"
             # The commit time makes bundle versions unique per commit and reproducible.
             printf 'SOURCE_DATE_EPOCH=%s\n' "$(git log -1 --format=%ct)"
           } >> "$GITHUB_ENV"
@@ -219,6 +230,7 @@ jobs:
         run: python3 scripts/ci/prepare-qt.py "$QT_PREPARATION" 2>&1 | tee "$LOG_DIRECTORY/qt.log"
 
       - name: Install verified appimagetool
+        if: matrix.format == 'appimage'
         run: |
           tool="$RUNNER_TEMP/appimagetool"
           curl --fail --location --silent --show-error --retry 3 \
@@ -230,7 +242,9 @@ jobs:
           chmod 755 "$tool"
           printf 'APPIMAGETOOL=%s\n' "$tool" >> "$GITHUB_ENV"
 
+      # The three formats share the same sources, so the tests run once, in the tarball job.
       - name: Run audio and bundle tests
+        if: matrix.format == 'tarball'
         run: |
           # PackagedSetupTests copy the free DSP plugin, so build it first, as the Debian job does.
           make -C native SWIFTC="$SWIFT_TOOLCHAIN/usr/bin/swiftc" 2>&1 | tee "$LOG_DIRECTORY/dsp.log"
@@ -239,13 +253,22 @@ jobs:
             --filter 'AudioStackRequirementsTests|SupportTests|DeviceTests|BundleInstallerTests|PackagedSetupTests' \
             2>&1 | tee "$LOG_DIRECTORY/tests.log"
 
-      - name: Build AppImage and tarball
+      - name: Build portable bundle
+        if: matrix.format != 'rpm'
         run: |
+          # The AppImage packs the same AppDir as the tarball; keep only this job's format.
           make bundle SWIFT="$SWIFT_TOOLCHAIN/usr/bin/swift" QT_PREFIX="$QT_PREPARATION/qt/sdk" \
-            APPIMAGETOOL="$APPIMAGETOOL" BUNDLE_BUILD_DIRECTORY="$RUNNER_TEMP/bundle-build" \
-            BUNDLE_OUTPUT="$DIST_DIRECTORY" 2>&1 | tee "$LOG_DIRECTORY/bundle.log"
+            ${APPIMAGETOOL:+APPIMAGETOOL="$APPIMAGETOOL"} BUNDLE_BUILD_DIRECTORY="$RUNNER_TEMP/bundle-build" \
+            BUNDLE_OUTPUT="$RUNNER_TEMP/bundle-output" 2>&1 | tee "$LOG_DIRECTORY/bundle.log"
+          mkdir -p "$DIST_DIRECTORY"
+          if [[ $FORMAT == appimage ]]; then
+            cp "$RUNNER_TEMP"/bundle-output/*.AppImage "$DIST_DIRECTORY/"
+          else
+            cp "$RUNNER_TEMP"/bundle-output/*.tar.gz "$DIST_DIRECTORY/"
+          fi
 
       - name: Build and verify RPM
+        if: matrix.format == 'rpm'
         run: |
           make rpm SWIFT="$SWIFT_TOOLCHAIN/usr/bin/swift" QT_PREFIX="$QT_PREPARATION/qt/sdk" \
             RPM_BUILD_DIRECTORY="$RPM_DIRECTORY" 2>&1 | tee "$LOG_DIRECTORY/rpm.log"
@@ -256,9 +279,11 @@ jobs:
             exit 1
           fi
           python3 scripts/ci/verify-rpm.py "${packages[0]}"
+          mkdir -p "$DIST_DIRECTORY"
           cp "${packages[0]}" "$DIST_DIRECTORY/"
 
       - name: Install RPM on Fedora
+        if: matrix.format == 'rpm'
         run: |
           docker run --rm -v "$DIST_DIRECTORY:/pkg:ro" registry.fedoraproject.org/fedora:latest bash -euo pipefail -c '
             dnf install -y -q /pkg/*.rpm
@@ -274,18 +299,14 @@ jobs:
       - name: Collect checksums
         run: |
           cd "$DIST_DIRECTORY"
-          sha256sum -- *.AppImage *.tar.gz *.rpm > SHA256SUMS
+          sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Upload portable packages
+      - name: Upload package
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: inzone-linux-portable-x86_64
-          path: |
-            ${{ env.DIST_DIRECTORY }}/*.AppImage
-            ${{ env.DIST_DIRECTORY }}/*.tar.gz
-            ${{ env.DIST_DIRECTORY }}/*.rpm
-            ${{ env.DIST_DIRECTORY }}/SHA256SUMS
+          name: inzone-linux-${{ matrix.format }}-x86_64
+          path: ${{ env.DIST_DIRECTORY }}/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -294,7 +315,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: portable-diagnostics
+          name: ${{ matrix.format }}-diagnostics
           path: ${{ runner.temp }}/portable-logs/*.log
           if-no-files-found: warn
           retention-days: 14

@@ -100,28 +100,26 @@ checked-out commit's timestamp.
 
 ## Portable packages and RPM
 
-The `portable` job runs after the lint job on `ubuntu-24.04`, natively rather
-than against a Debian sysroot. It installs the signed Swift 6.3.3 toolchain,
+The `portable` matrix runs three parallel jobs after the lint job on
+`ubuntu-24.04`, natively rather than against a Debian sysroot: `appimage`,
+`tarball`, and `rpm`. Each installs the signed Swift 6.3.3 toolchain and
 prepares the pinned Qt SDK with
-[`scripts/ci/prepare-qt.py`](../scripts/ci/prepare-qt.py) (the same verified
-archives as the Debian jobs), and downloads appimagetool 1.9.1 with a pinned
-SHA-256. It then:
+[`scripts/ci/prepare-qt.py`](../scripts/ci/prepare-qt.py), which uses the same
+verified archives as the Debian jobs. `SOURCE_DATE_EPOCH`, the commit time, sets
+the build part of the bundle version.
 
-1. Runs `AudioStackRequirementsTests`, `SupportTests`, `DeviceTests`,
-   `BundleInstallerTests`, and `PackagedSetupTests`.
-2. Builds the AppImage and tarball with `make bundle`. `SOURCE_DATE_EPOCH`, the
-   commit time, sets the build part of the bundle version.
-3. Builds the RPM with `make rpm` and checks it with
-   [`scripts/ci/verify-rpm.py`](../scripts/ci/verify-rpm.py): required payload
-   files, no `.build-id` links, and a declared requirement for every system
-   library the payload links outside its private runtime.
-4. Installs the RPM in a `fedora:latest` container, runs `rpm -V`, the command
-   help, and the offscreen GUI smoke test, then removes it.
+| Job | Steps |
+| --- | --- |
+| `tarball` | Builds the free DSP plugin, runs `AudioStackRequirementsTests`, `SupportTests`, `DeviceTests`, `BundleInstallerTests`, and `PackagedSetupTests`, then builds the tarball with `make bundle`. The tests run only here because the three formats share the same sources. |
+| `appimage` | Downloads appimagetool 1.9.1 with a pinned SHA-256 and builds the AppImage with `make bundle`. |
+| `rpm` | Builds the RPM with `make rpm`, checks it with [`scripts/ci/verify-rpm.py`](../scripts/ci/verify-rpm.py) (required payload files, no `.build-id` links, and a declared requirement for every system library the payload links outside its private runtime), then installs it in a `fedora:latest` container, runs `rpm -V`, the command help, and the offscreen GUI smoke test, and removes it. |
 
 | Artifact | Contents | Retention |
 | --- | --- | --- |
-| `inzone-linux-portable-x86_64` | AppImage, tarball, RPM, and `SHA256SUMS` | 14 days |
-| `portable-diagnostics` | Build, test, and Fedora installation logs | 14 days |
+| `inzone-linux-appimage-x86_64` | AppImage and `SHA256SUMS` | 14 days |
+| `inzone-linux-tarball-x86_64` | Tarball and `SHA256SUMS` | 14 days |
+| `inzone-linux-rpm-x86_64` | RPM and `SHA256SUMS` | 14 days |
+| `FORMAT-diagnostics` | Build, test, and Fedora installation logs | 14 days |
 
 The binaries require glibc 2.38 or newer. The RPM was also installed and
 smoke-tested on openSUSE Tumbleweed locally; CI covers Fedora only.
@@ -129,7 +127,7 @@ smoke-tested on openSUSE Tumbleweed locally; CI covers Fedora only.
 ## Releases
 
 Pushing a tag that starts with `v`, for example `v0.1.0`, runs the `release`
-job after both Debian jobs and the portable job succeed. It downloads their
+job after the Debian and portable jobs all succeed. It downloads their
 artifacts and publishes a GitHub release with the AppImage, tarball, RPM, both
 `.deb` files, a combined `SHA256SUMS`, and generated notes. A tag with a hyphen,
 such as `v0.2.0-rc1`, publishes a prerelease. Only this job has write access to
