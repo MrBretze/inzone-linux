@@ -82,7 +82,7 @@ Dialog {
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                 color: dialog.app.theme.secondaryText; font.pixelSize: 12
-                text: "Requires 7-Zip. Setup reads the Sony files without running Windows code."
+                text: "Setup reads the Sony files directly, without running Windows code."
             }
             ProgressBar { Layout.fillWidth: true; indeterminate: true; visible: dialog.running }
             ScrollView {

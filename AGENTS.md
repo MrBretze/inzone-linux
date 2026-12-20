@@ -119,7 +119,8 @@ inzone-profile-auto (process-watch daemon) ────────────�
   and closes the HID device per request so the CLI/TUI keep access. Wire contract:
   `docs/dbus.md`.
 - **InzoneTools/InzoneToolsCore** (`inzone-tools`): downloads and verifies the
-  pinned INZONE Hub installer, extracts assets statically with 7-Zip, and reads
+  pinned INZONE Hub installer, extracts the MSI and CAB with built-in readers (`CompoundFile`, `Cabinet`,
+  `Inflate`), and reads
   EQ tables and presets from `inzonehub.dll` metadata/IL (`ManagedAssembly`,
   `ManagedAssetReader`; no .NET, nothing executed), installs user files with staged atomic publishing.
 - **InzoneDiagnostics**: live PipeWire/LADSPA validation; reviewed outputs land in

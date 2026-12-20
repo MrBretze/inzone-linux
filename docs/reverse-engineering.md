@@ -53,8 +53,9 @@ The InstallShield executable embeds an MSI database at file offset `7,212,312`, 
 - When spatial surround is disabled, `downmix.hki` is loaded and the model BA correction filter is bypassed.
 
 The extraction workflow does not execute the Windows installer, PE payloads, or
-firmware tools. It runs pinned 7-Zip and ILSpy tooling against copied input in a
-private staging directory. `inzone-tools export-inventory` records the selected
+firmware tools. Built-in MSI, cabinet, and ECMA-335 metadata readers process
+copied input in a private staging directory; ILSpy is only used when
+`--ilspycmd` is passed to write decompiled sources for review. `inzone-tools export-inventory` records the selected
 managed types and feature payloads with their size and SHA-256. Firmware-related
 artifacts are included only in a `catalog-only-do-not-execute` inventory and are
 never exported as runtime assets.

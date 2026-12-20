@@ -33,7 +33,7 @@ struct InzoneToolsCommand {
       --assets-from requires prepared assets/ and analysis/payload/ directories.
       --auto finds a verified local installer or downloads the pinned release. --installer selects a specific EXE.
       --force confirms an existing installation may be updated with --auto or --installer.
-      --download obtains and extracts the pinned assets; requires 7-Zip.
+      --download obtains and extracts the pinned assets.
       Setup does not restart audio or replace a user-installed CLI.
     install-all         Install user files, then hand sealed executable and source snapshots to sudo
       --home DIRECTORY --binary FILE --payload DIRECTORY

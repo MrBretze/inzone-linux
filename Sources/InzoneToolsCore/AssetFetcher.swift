@@ -57,13 +57,10 @@ public struct AssetFetcher: Sendable {
         let catalog = try InstallerCatalog.load(options.catalog)
         let (installer, metadata) = try await selectInstaller(from: catalog)
         guard !options.downloadOnly else { return }
-        guard let sevenZip = executable("7zz") ?? executable("7z") else {
-            throw InzoneError.message("Install 7-Zip (7zz or 7z) before extracting assets.")
-        }
         // EQ tables and presets are read from the managed assembly's metadata and IL. ILSpy is only
         // used when explicitly requested to produce decompiled sources for reverse-engineering review.
         let decompiler = try options.decompiler.map(prepareDecompiler)
-        try prepare(installer: installer, metadata: metadata, sevenZip: sevenZip, decompiler: decompiler)
+        try prepare(installer: installer, metadata: metadata, decompiler: decompiler)
     }
 
     private func selectInstaller(from catalog: InstallerCatalog) async throws -> (URL, InstallerMetadata) {
@@ -219,8 +216,7 @@ public struct AssetFetcher: Sendable {
         return path
     }
 
-    func prepare(installer: URL, metadata: InstallerMetadata, sevenZip: URL, decompiler: URL?) throws {
-        try Self.rejectVendorUpdaterExecutable(sevenZip)
+    func prepare(installer: URL, metadata: InstallerMetadata, decompiler: URL?) throws {
         if let decompiler { try Self.rejectVendorUpdaterExecutable(decompiler) }
         let manager = FileManager.default
         let analysis = options.repository.appendingPathComponent("analysis")
@@ -232,11 +228,10 @@ public struct AssetFetcher: Sendable {
         try Self.extractMSI(installer: installer, destination: msi, offset: metadata.msi.offset, size: metadata.msi.size)
         try Self.verify(msi, matching: [metadata.msi])
         print("Extracting MSI and CAB without running Windows code...")
-        let extractedMSI = stage.appendingPathComponent("msi")
-        _ = try runTool([sevenZip.path, "x", "-y", "-bd", "-o" + extractedMSI.path, msi.path, "Data1.cab"], timeout: 120)
+        let cabinet = stage.appendingPathComponent("Data1.cab")
+        try CompoundFile(contentsOf: msi).extractStream(named: "Data1.cab", to: cabinet)
         let payload = stage.appendingPathComponent("payload")
-        _ = try runTool([sevenZip.path, "x", "-y", "-bd", "-o" + payload.path,
-                         extractedMSI.appendingPathComponent("Data1.cab").path], timeout: 120)
+        try Cabinet.extract(cabinet, to: payload)
         for (name, pin) in metadata.payload {
             try Self.verify(payload.appendingPathComponent(name), matching: [pin])
         }
