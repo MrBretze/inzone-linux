@@ -146,6 +146,9 @@ struct InzoneToolsCommand {
             )).run()
             print("Initialized INZONE desktop-user configuration. Audio services were not restarted.")
             print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
+            if let problem = AudioStackRequirements.problem(runner: SystemCommandRunner()) {
+                print("Warning: " + problem)
+            }
         case "install-all":
             try options.validate(values: ["repository", "home", "binary", "payload"])
             let legacyDSPWasActive = try hasLegacyDaemonDSP(paths: paths)

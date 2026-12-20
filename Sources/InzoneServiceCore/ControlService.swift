@@ -111,6 +111,8 @@ public final class LiveControlBackend: ControlBackend {
     private let runner: any CommandRunning
     private let controller: ProfileController
     private let offline: Bool
+    /// Installed PipeWire and WirePlumber versions do not change while the service runs.
+    private var audioStackProblem: String??
 
     public init(paths: InzonePaths = InzonePaths(), runner: any CommandRunning = SystemCommandRunner(), offline: Bool = false) {
         self.paths = paths
@@ -173,6 +175,11 @@ public final class LiveControlBackend: ControlBackend {
         } catch { state["device_error"] = error.localizedDescription }
         do { state["host_levels"] = try InzoneDevice.hostLevels(runner: runner) }
         catch { state["audio_error"] = error.localizedDescription }
+        if audioStackProblem == nil { audioStackProblem = AudioStackRequirements.problem(runner: runner) }
+        if let problem = audioStackProblem ?? nil {
+            let detail = state["audio_error"] as? String ?? ""
+            state["audio_error"] = detail.isEmpty ? problem : problem + "\n" + detail
+        }
         return state
     }
 
