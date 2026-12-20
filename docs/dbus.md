@@ -86,7 +86,7 @@ previous state and display the diagnostic.
 | `device_fields` | Array of metadata objects with `name`, `label`, `values`, and `labels` |
 | `host_levels` | Available host volume and mute values |
 | `automation` | Object containing `enabled` and a `rules` array of `app`, `profile`, and `priority` objects |
-| `profile_error`, `device_error`, `audio_error`, `automation_error` | Empty string on success; otherwise the diagnostic for that subsystem |
+| `profile_error`, `device_error`, `audio_error`, `automation_error` | Empty string on success; otherwise the diagnostic for that subsystem. `audio_error` starts with the unmet requirement when PipeWire is older than 1.4 or WirePlumber older than 0.5 |
 
 A disconnected or unavailable headset does not prevent access to the profile
 collection or configuration.

@@ -41,7 +41,9 @@ Sony account and cloud functions are outside the project scope. Firmware support
 
 ## System Requirements
 
-- **OS**: Linux (PipeWire and WirePlumber desktop environment)
+- **OS**: Linux with PipeWire 1.4 or newer and WirePlumber 0.5 or newer. Older
+  releases such as Ubuntu 24.04 and Linux Mint 22 lack the filter graphs the
+  processing relies on; the service and `inzone-tools setup` report this.
 - **Target Device**: Sony INZONE H9 II USB Wireless Transceiver (USB VID `054C`, PID `0FA8`)
 - **Required Runtime Packages**:
   - `pipewire-bin` (`pw-dump`, `pw-cat`, `pw-cli`, etc.)

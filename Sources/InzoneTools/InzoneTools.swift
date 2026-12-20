@@ -158,6 +158,9 @@ struct InzoneToolsCommand {
             )).run()
             print("Initialized INZONE desktop-user configuration. Audio services were not restarted.")
             print("Reconnect the USB dongle if needed, then apply a profile with inzone-profile.")
+            if let problem = AudioStackRequirements.problem(runner: SystemCommandRunner()) {
+                print("Warning: " + problem)
+            }
         case "install-bundle":
             try options.validate(values: ["home", "bundle"], switches: ["restart-audio"])
             let bundle = options.url("bundle") ?? executable.deletingLastPathComponent().deletingLastPathComponent()
