@@ -23,7 +23,8 @@ struct CompoundFile {
     let entries: [Entry]
 
     init(contentsOf url: URL) throws {
-        try self.init(data: Data(contentsOf: url, options: .alwaysMapped))
+        // Read into memory rather than mapped: a file truncated while mapped raises SIGBUS.
+        try self.init(data: Data(contentsOf: url))
     }
 
     init(data: Data) throws {
@@ -42,21 +43,23 @@ struct CompoundFile {
         let entriesPerSector = sectorSize / 4
         let maximumSectors = data.count >> shift
 
-        // The DIFAT lists FAT sectors: 109 entries in the header, then chained DIFAT sectors.
-        var fatSectors = (0..<109).map { Self.u32(data, 0x4C + $0 * 4) }
+        // The DIFAT lists FAT sectors: 109 entries in the header, then chained DIFAT sectors. The chain
+        // is followed only until it lists every FAT sector, and a sector seen twice ends it as invalid.
+        let fatCount = Int(Self.u32(data, 0x2C))
+        guard fatCount <= maximumSectors else { throw Self.invalid("FAT is incomplete") }
+        func isSector(_ value: UInt32) -> Bool { value != Self.freeSector && value != Self.endOfChain }
+        var listed = (0..<109).map { Self.u32(data, 0x4C + $0 * 4) }.filter(isSector)
         var difat = Self.u32(data, 0x44)
-        var visited = 0
-        while difat != Self.endOfChain, difat != Self.freeSector {
-            visited += 1
-            guard visited <= maximumSectors, let base = Self.offset(difat, shift: shift, count: data.count) else {
+        var visited = Set<UInt32>()
+        while listed.count < fatCount, isSector(difat) {
+            guard visited.insert(difat).inserted, let base = Self.offset(difat, shift: shift, count: data.count) else {
                 throw Self.invalid("invalid DIFAT chain")
             }
-            fatSectors += (0..<(entriesPerSector - 1)).map { Self.u32(data, base + $0 * 4) }
+            listed += (0..<(entriesPerSector - 1)).map { Self.u32(data, base + $0 * 4) }.filter(isSector)
             difat = Self.u32(data, base + (entriesPerSector - 1) * 4)
         }
-        let fatCount = Int(Self.u32(data, 0x2C))
-        let listed = fatSectors.filter { $0 != Self.freeSector && $0 != Self.endOfChain }
-        guard listed.count >= fatCount, fatCount <= maximumSectors else { throw Self.invalid("FAT is incomplete") }
+        guard listed.count >= fatCount else { throw Self.invalid("FAT is incomplete") }
+        guard Set(listed.prefix(fatCount)).count == fatCount else { throw Self.invalid("FAT sector listed twice") }
         var fat = [UInt32]()
         fat.reserveCapacity(fatCount * entriesPerSector)
         for sector in listed.prefix(fatCount) {

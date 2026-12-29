@@ -6,18 +6,26 @@ import InzoneCore
 /// Builders for small, valid cabinet and compound-file images used by the extraction tests.
 enum ArchiveFixtures {
     /// A cabinet with one folder; `blocks` are raw CFDATA payloads with their uncompressed sizes.
+    /// With `checksums`, each CFDATA block stores its checksum; otherwise zero, meaning none.
     static func cabinet(files: [(name: String, offset: Int, size: Int)], compression: UInt16,
-                        blocks: [(payload: [UInt8], uncompressed: Int)]) -> Data {
+                        blocks: [(payload: [UInt8], uncompressed: Int)], checksums: Bool = false) -> Data {
         var fileTable = [UInt8]()
         for file in files {
-            fileTable += le32(file.size) + le32(file.offset) + le16(0) + le16(0) + le16(0) + le16(0x20)
+            let utf8 = file.name.utf8.contains { $0 >= 0x80 }
+            fileTable += le32(file.size) + le32(file.offset) + le16(0) + le16(0) + le16(0) + le16(utf8 ? 0xA0 : 0x20)
             fileTable += Array(file.name.utf8) + [0]
         }
         let headerSize = 36 + 8
         let dataStart = headerSize + fileTable.count
         var dataArea = [UInt8]()
         for block in blocks {
-            dataArea += le32(0) + le16(block.payload.count) + le16(block.uncompressed) + block.payload
+            let sizes = le16(block.payload.count) + le16(block.uncompressed)
+            var sum: UInt32 = 0
+            if checksums {
+                let payload = Data(block.payload)
+                sum = Cabinet.checksum(Data(sizes), 0..<4, seed: Cabinet.checksum(payload, 0..<payload.count, seed: 0))
+            }
+            dataArea += le32(Int(sum)) + sizes + block.payload
         }
         let total = dataStart + dataArea.count
         var header = Array("MSCF".utf8) + le32(0) + le32(total) + le32(0) + le32(headerSize) + le32(0)
@@ -221,7 +229,93 @@ final class ArchiveExtractionTests: XCTestCase {
         XCTAssertThrowsError(try Cabinet.parse(Data("MSCF".utf8) + Data(repeating: 0, count: 40)))
     }
 
+    func testRejectsOverlappingFilesAndOversizedCabinets() throws {
+        let overlapping = ArchiveFixtures.cabinet(files: [(name: "a", offset: 0, size: 2), (name: "b", offset: 1, size: 2)],
+                                                  compression: 0, blocks: [(payload: [1, 2, 3], uncompressed: 3)])
+        XCTAssertThrowsError(try Cabinet.parse(overlapping)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("overlaps"))
+        }
+        let crowded = ArchiveFixtures.cabinet(
+            files: (0...Cabinet.maximumFileCount).map { (name: "f\($0)", offset: 0, size: 0) },
+            compression: 0, blocks: [(payload: [0], uncompressed: 1)]
+        )
+        XCTAssertThrowsError(try Cabinet.parse(crowded)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("too many files"))
+        }
+        let huge = ArchiveFixtures.cabinet(files: [(name: "a", offset: 0, size: 0xFFFF_FFFF)], compression: 0,
+                                           blocks: [(payload: [0], uncompressed: 1)])
+        XCTAssertThrowsError(try Cabinet.parse(huge)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("size limit"))
+        }
+    }
+
+    func testEscapesControlCharactersInCabinetNames() throws {
+        let name = "a\u{202E}b"
+        let duplicate = ArchiveFixtures.cabinet(files: [(name: name, offset: 0, size: 1), (name: name, offset: 1, size: 1)],
+                                                compression: 0, blocks: [(payload: [0x41, 0x42], uncompressed: 2)])
+        XCTAssertThrowsError(try Cabinet.parse(duplicate)) { error in
+            XCTAssertFalse(error.localizedDescription.contains("\u{202E}"))
+            XCTAssertTrue(error.localizedDescription.contains("a\\u{202E}b"))
+        }
+    }
+
+    func testVerifiesStoredBlockChecksums() throws {
+        let contents = Array("checksummed cabinet data".utf8)
+        let files = [(name: "a.txt", offset: 0, size: contents.count)]
+        var data = ArchiveFixtures.cabinet(files: files, compression: 0, blocks: [(payload: contents, uncompressed: contents.count)],
+                                           checksums: true)
+        let cabinet = directory.appendingPathComponent("sum.cab")
+        try data.write(to: cabinet)
+        try Cabinet.extract(cabinet, to: directory.appendingPathComponent("good"))
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("good/a.txt")), Data(contents))
+        data[data.count - 1] ^= 0x01
+        try data.write(to: cabinet)
+        XCTAssertThrowsError(try Cabinet.extract(cabinet, to: directory.appendingPathComponent("bad"))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("checksum"))
+        }
+    }
+
+    /// Thousands of small files in one block are written one at a time, below a low descriptor limit.
+    func testExtractsManySmallFilesWithOneOpenDescriptor() throws {
+        let contents = (0..<1000).map { ("file\($0).bin", Data([UInt8(truncatingIfNeeded: $0)])) }
+        let cabinet = directory.appendingPathComponent("many.cab")
+        try ArchiveFixtures.storedCabinet(contents).write(to: cabinet)
+        var original = rlimit()
+        XCTAssertEqual(getrlimit(Int32(RLIMIT_NOFILE.rawValue), &original), 0)
+        var limited = original
+        limited.rlim_cur = 256
+        XCTAssertEqual(setrlimit(Int32(RLIMIT_NOFILE.rawValue), &limited), 0)
+        defer { _ = setrlimit(Int32(RLIMIT_NOFILE.rawValue), &original) }
+        let output = directory.appendingPathComponent("many")
+        try Cabinet.extract(cabinet, to: output)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path).count, 1000)
+        XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent("file999.bin")), Data([UInt8(truncatingIfNeeded: 999)]))
+    }
+
     // MARK: - Compound file
+
+    func testRejectsCyclicDIFATAndRepeatedFATSectors() throws {
+        let base = [UInt8](ArchiveFixtures.compoundFile(streamName: "Data1.cab", content: Data(repeating: 0x41, count: 4096)))
+        func put(_ value: [UInt8], at offset: Int, in bytes: inout [UInt8]) {
+            bytes.replaceSubrange(offset..<(offset + value.count), with: value)
+        }
+        // A DIFAT sector of free entries whose next-sector pointer is itself.
+        var cyclic = base
+        let sector = cyclic.count / 512 - 1
+        cyclic += [UInt8](repeating: 0xFF, count: 508) + ArchiveFixtures.le32(sector)
+        put(ArchiveFixtures.le32(2), at: 0x2C, in: &cyclic)
+        put(ArchiveFixtures.le32(sector) + ArchiveFixtures.le32(1), at: 0x44, in: &cyclic)
+        XCTAssertThrowsError(try CompoundFile(data: Data(cyclic))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("DIFAT"))
+        }
+        // The same FAT sector listed twice.
+        var repeated = base
+        put(ArchiveFixtures.le32(2), at: 0x2C, in: &repeated)
+        put(ArchiveFixtures.le32(0), at: 0x50, in: &repeated)
+        XCTAssertThrowsError(try CompoundFile(data: Data(repeated))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("twice"))
+        }
+    }
 
     func testDecodesMSIStreamNames() {
         XCTAssertEqual(CompoundFile.decodeMSIName(ArchiveFixtures.encodeMSIName("Data1.cab")), "Data1.cab")

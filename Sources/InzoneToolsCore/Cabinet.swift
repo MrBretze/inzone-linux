@@ -5,8 +5,9 @@ import InzoneCore
 /// Read-only Microsoft Cabinet ([MS-CAB]) extractor for uncompressed and MSZIP folders.
 ///
 /// Every file is written into a new directory with exclusive creation; names that are not
-/// plain file names are rejected. Integrity of the files the project uses is enforced
-/// afterwards by their pinned SHA-256 digests.
+/// plain file names are rejected. Block checksums are verified when present, and the file
+/// count, total size and file ranges are checked before anything is written. Integrity of the
+/// files the project uses is enforced afterwards by their pinned SHA-256 digests.
 enum Cabinet {
     struct File: Equatable {
         let name: String
@@ -22,10 +23,14 @@ enum Cabinet {
     }
 
     private static let windowSize = 32768
+    /// Sanity limits, far above the pinned INZONE Hub cabinet (568 files).
+    static let maximumFileCount = 8192
+    static let maximumTotalSize = 2 << 30
 
     /// Extracts every file of a single-volume cabinet into `directory`, which must not exist.
     static func extract(_ cabinet: URL, to directory: URL) throws {
-        let data = try Data(contentsOf: cabinet, options: .alwaysMapped)
+        // Read into memory rather than mapped: a file truncated while mapped raises SIGBUS.
+        let data = try Data(contentsOf: cabinet)
         let (folders, files, dataReserve) = try parse(data)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
@@ -62,7 +67,9 @@ enum Cabinet {
         cursor = u32(data, 16)
         var files = [File]()
         var names = Set<String>()
-        for _ in 0..<u16(data, 28) {
+        let fileCount = u16(data, 28)
+        guard fileCount <= maximumFileCount else { throw invalid("too many files (\(fileCount))") }
+        for _ in 0..<fileCount {
             try require(data, cursor + 16)
             let folder = u16(data, cursor + 8)
             let attributes = u16(data, cursor + 14)
@@ -75,10 +82,21 @@ enum Cabinet {
                   let name = String(data: raw, encoding: .utf8), isPlainName(name) else {
                 throw invalid("unsafe file name")
             }
-            guard folder < folders.count else { throw invalid("file \(name) refers to a missing folder") }
-            guard names.insert(name).inserted else { throw invalid("duplicate file name \(name)") }
+            guard folder < folders.count else {
+                throw invalid("file \(TerminalOutput.escaped(name)) refers to a missing folder")
+            }
+            guard names.insert(name).inserted else { throw invalid("duplicate file name \(TerminalOutput.escaped(name))") }
             files.append(File(name: name, folder: folder, offset: u32(data, cursor + 4), size: u32(data, cursor)))
             cursor = terminator - data.startIndex + 1
+        }
+        guard files.reduce(0, { $0 + $1.size }) <= maximumTotalSize else { throw invalid("files exceed the size limit") }
+        // Files of a folder must not overlap, so extraction writes one file at a time.
+        for index in folders.indices {
+            var end = 0
+            for file in files.filter({ $0.folder == index && $0.size > 0 }).sorted(by: { $0.offset < $1.offset }) {
+                guard file.offset >= end else { throw invalid("file \(TerminalOutput.escaped(file.name)) overlaps another file") }
+                end = file.offset + file.size
+            }
         }
         return (folders, files, dataReserve)
     }
@@ -101,13 +119,16 @@ enum Cabinet {
         var position = 0
         var cursor = folder.dataOffset
         var next = 0
-        var active = [(file: File, handle: FileHandle)]()
-        defer { for entry in active { try? entry.handle.close() } }
+        // Members are sorted and do not overlap (see parse), so at most one file is open.
+        var current: (file: File, handle: FileHandle)?
+        defer { try? current?.handle.close() }
 
         func open(_ file: File) throws -> FileHandle {
             let path = directory.appendingPathComponent(file.name).path
             let descriptor = Glibc.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
-            guard descriptor >= 0 else { throw InzoneError.message("Cannot create extracted file \(file.name).") }
+            guard descriptor >= 0 else {
+                throw InzoneError.message("Cannot create extracted file \(TerminalOutput.escaped(file.name)).")
+            }
             return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         }
         for file in allMembers where file.size == 0 { try open(file).close() }
@@ -118,6 +139,13 @@ enum Cabinet {
             let uncompressedSize = u16(data, cursor + 6)
             let payload = data.startIndex + cursor + 8 + dataReserve
             try require(data, payload - data.startIndex + compressedSize)
+            // CFDATA checksum over the data, then cbData and cbUncomp; zero means none was stored.
+            let stored = UInt32(u32(data, cursor))
+            if stored != 0 {
+                let sum = checksum(data, payload..<(payload + compressedSize), seed: 0)
+                let header = data.startIndex + cursor + 4
+                guard checksum(data, header..<(header + 4), seed: sum) == stored else { throw invalid("block checksum mismatch") }
+            }
             let history = window.count
             if compressed {
                 guard uncompressedSize <= windowSize, compressedSize >= 2,
@@ -134,27 +162,45 @@ enum Cabinet {
 
             let blockStart = position
             let blockEnd = position + uncompressedSize
-            while next < members.count, members[next].offset < blockEnd {
-                active.append((members[next], try open(members[next])))
-                next += 1
-            }
-            var finished = [Int]()
-            for (index, entry) in active.enumerated() {
+            while true {
+                if current == nil {
+                    guard next < members.count, members[next].offset < blockEnd else { break }
+                    current = (members[next], try open(members[next]))
+                    next += 1
+                }
+                guard let entry = current else { break }
                 let start = max(entry.file.offset, blockStart)
                 let stop = min(entry.file.offset + entry.file.size, blockEnd)
                 if start < stop {
                     try entry.handle.write(contentsOf: window[(history + start - blockStart)..<(history + stop - blockStart)])
                 }
-                if entry.file.offset + entry.file.size <= blockEnd { finished.append(index) }
-            }
-            for index in finished.reversed() {
-                try active[index].handle.close()
-                active.remove(at: index)
+                // A file that continues past this block stays open for the next one.
+                guard entry.file.offset + entry.file.size <= blockEnd else { break }
+                try entry.handle.close()
+                current = nil
             }
             position = blockEnd
             if window.count > windowSize { window.removeFirst(window.count - windowSize) }
         }
-        guard position >= end, next == members.count, active.isEmpty else { throw invalid("folder data is truncated") }
+        guard position >= end, next == members.count, current == nil else { throw invalid("folder data is truncated") }
+    }
+
+    /// The [MS-CAB] CFDATA checksum: little-endian words XORed together, then the remaining bytes.
+    static func checksum(_ data: Data, _ range: Range<Int>, seed: UInt32) -> UInt32 {
+        var sum = seed
+        var index = range.lowerBound
+        while index + 4 <= range.upperBound {
+            sum ^= UInt32(data[index]) | UInt32(data[index + 1]) << 8 | UInt32(data[index + 2]) << 16
+                | UInt32(data[index + 3]) << 24
+            index += 4
+        }
+        switch range.upperBound - index {
+        case 3: sum ^= UInt32(data[index]) << 16 | UInt32(data[index + 1]) << 8 | UInt32(data[index + 2])
+        case 2: sum ^= UInt32(data[index]) << 8 | UInt32(data[index + 1])
+        case 1: sum ^= UInt32(data[index])
+        default: break
+        }
+        return sum
     }
 
     // MARK: - Primitives
