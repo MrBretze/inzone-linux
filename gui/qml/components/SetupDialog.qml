@@ -32,6 +32,7 @@ Dialog {
     }
     contentItem: ScrollView {
         id: formScroll
+        objectName: "setupFormScroll"
         implicitHeight: form.implicitHeight
         contentWidth: availableWidth
         clip: true
@@ -88,6 +89,7 @@ Dialog {
             ProgressBar { Layout.fillWidth: true; indeterminate: true; visible: dialog.running }
             ScrollView {
                 id: statusView
+                objectName: "setupStatusView"
                 Layout.fillWidth: true
                 Layout.minimumHeight: 0
                 Layout.maximumHeight: 64

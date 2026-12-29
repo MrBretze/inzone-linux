@@ -867,7 +867,7 @@ TestCase {
             viewport.contentY = 0;
             for (var n = 0; n < patterns[i][1]; n++)
                 mouseWheel(viewport, x, y, 0, -patterns[i][0]);
-            verify(scrollBar.active, "the scroll bar shows while the wheel scrolls");
+            compare(scrollBar.policy, ScrollBar.AlwaysOn, "the scroll bar shows while the wheel scrolls");
             tryCompare(viewport, "contentY", notch, 1000, "wheel steps of " + patterns[i][0]);
             wait(200); // let the scroll animation finish before the next pattern
         }
@@ -880,6 +880,93 @@ TestCase {
         mouseWheel(viewport, x, y, 0, 120);
         wait(200);
         compare(viewport.contentY, 0, "the page does not scroll past its top");
+        tryCompare(scrollBar, "policy", ScrollBar.AsNeeded);
         tryCompare(scrollBar, "active", false);
+    }
+    function wheelEvent(x, y, angle, pixels) {
+        return {x: x, y: y, angleDelta: Qt.point(0, angle), pixelDelta: Qt.point(0, pixels), accepted: true};
+    }
+    function test_wheelDeclinesTouchpadAndBoundEvents() {
+        var scroller = control("contentWheelScroller");
+        var viewport = control("contentScroll").contentItem;
+        var notch = Math.max(1, Qt.styleHints.wheelScrollLines) * 24;
+        tryVerify(function() { return viewport.contentHeight > viewport.height + notch * 3; });
+        viewport.contentY = 0;
+        var x = viewport.width / 2;
+        var y = viewport.height / 2;
+        // Touchpads report a pixel delta; Flickable's kinetic scrolling handles them.
+        var touchpad = wheelEvent(x, y, -120, -30);
+        verify(!scroller.handleWheel(touchpad));
+        verify(!touchpad.accepted);
+        // At the top, scrolling up is left to an enclosing view.
+        var up = wheelEvent(x, y, 120, 0);
+        verify(!scroller.handleWheel(up));
+        verify(!up.accepted);
+        compare(viewport.contentY, 0);
+        var down = wheelEvent(x, y, -120, 0);
+        verify(scroller.handleWheel(down));
+        verify(down.accepted);
+        tryCompare(viewport, "contentY", notch);
+        wait(200); // let the scroll animation finish
+        // At the bottom, further notches down are declined.
+        var bottom = viewport.originY + viewport.contentHeight - viewport.height;
+        viewport.contentY = bottom;
+        var past = wheelEvent(x, y, -120, 0);
+        verify(!scroller.handleWheel(past));
+        verify(!past.accepted);
+        compare(viewport.contentY, bottom);
+    }
+    function test_scrollBarFollowsOtherScrollingAfterWheel() {
+        var viewport = control("contentScroll").contentItem;
+        var scrollBar = control("contentScroll").ScrollBar.vertical;
+        var notch = Math.max(1, Qt.styleHints.wheelScrollLines) * 24;
+        tryVerify(function() { return viewport.contentHeight > viewport.height + notch * 3; });
+        viewport.contentY = 0;
+        mouseWheel(viewport, viewport.width / 2, viewport.height / 2, 0, -120);
+        compare(scrollBar.policy, ScrollBar.AlwaysOn);
+        tryCompare(scrollBar, "policy", ScrollBar.AsNeeded);
+        tryCompare(scrollBar, "active", false);
+        // Kinetic scrolling (touchpad, drag) still shows the bar after a wheel scroll.
+        viewport.flick(0, -1500);
+        tryCompare(scrollBar, "active", true);
+        viewport.cancelFlick();
+        tryCompare(scrollBar, "active", false);
+        // The style's binding between the two bars is back in place.
+        control("contentScroll").ScrollBar.horizontal.active = true;
+        compare(scrollBar.active, true);
+    }
+    function test_nestedSetupStatusScrollsBeforeTheForm() {
+        desktop.showNormal();
+        desktop.width = 640;
+        desktop.height = 360;
+        openSettings();
+        mouseClick(control("setupButton"));
+        let dialog = control("setupDialog");
+        tryCompare(dialog, "opened", true);
+        mockBackend.setupStage = "error";
+        mockBackend.setupDetail = "Cannot open installer. ".repeat(100);
+        verifyRendered(desktop.contentItem);
+        let formScroll = control("setupFormScroll");
+        let form = formScroll.contentItem;
+        let statusView = control("setupStatusView");
+        let status = statusView.contentItem;
+        tryVerify(function() { return status.contentHeight > status.height + 10; });
+        verify(form.contentHeight > form.height, "the setup form scrolls in a small window");
+        form.contentY = form.contentHeight - form.height;
+        status.contentY = 0;
+        wait(50);
+        let centre = statusView.mapToItem(formScroll, statusView.width / 2, statusView.height / 2);
+        verify(centre.y > 0 && centre.y < formScroll.height, "the status view is visible");
+        let formTop = form.contentY;
+        // Over the status view, the wheel scrolls the status first.
+        mouseWheel(statusView, statusView.width / 2, statusView.height / 2, 0, -120);
+        tryVerify(function() { return status.contentY > 0; });
+        wait(200);
+        compare(form.contentY, formTop);
+        // When the status cannot scroll further that way, the form scrolls.
+        status.contentY = 0;
+        mouseWheel(statusView, statusView.width / 2, statusView.height / 2, 0, 120);
+        tryVerify(function() { return form.contentY < formTop; });
+        compare(status.contentY, 0);
     }
 }
