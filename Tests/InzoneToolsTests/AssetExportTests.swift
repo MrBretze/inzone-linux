@@ -192,7 +192,9 @@ final class AssetExportTests: XCTestCase {
 
             XCTAssertEqual(try Data(contentsOf: first), try Data(contentsOf: second))
             let value = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: first)) as? [String: Any])
-            XCTAssertEqual(value["schema_version"] as? Int, 1)
+            XCTAssertEqual(value["schema_version"] as? Int, 2)
+            XCTAssertEqual((value["decompiler"] as? [String: Any])?["name"] as? String, "ilspycmd")
+            XCTAssertNil(value["extractor"])
             XCTAssertEqual(value["scope"] as? String, "implemented-non-account-features")
             XCTAssertEqual(value["firmware_policy"] as? String, "version-query-and-static-catalog-only")
             let managed = try XCTUnwrap(value["managed_sources"] as? [[String: Any]])
@@ -206,6 +208,41 @@ final class AssetExportTests: XCTestCase {
             let sources = try XCTUnwrap(value["source_artifacts"] as? [[String: Any]])
             XCTAssertEqual(sources.compactMap { $0["file"] as? String }, AssetExport.featurePayloadNames)
         }
+    }
+
+    func testInventoryWithoutDecompiledSourcesRequiresAManagedAssembly() throws {
+        try withSources { payload, _, destination in
+            for name in AssetExport.featurePayloadNames {
+                try Data(("feature source " + name).utf8).write(to: payload.appendingPathComponent(name))
+            }
+            let output = destination.appendingPathComponent("inventory.json")
+            let sentinel = Data("reviewed inventory".utf8)
+            try sentinel.write(to: output)
+            XCTAssertThrowsError(try AssetExport.reverseEngineeringInventory(
+                payload: payload, decompiled: nil, decompilerVersion: nil, destination: output
+            ))
+            XCTAssertEqual(try Data(contentsOf: output), sentinel)
+        }
+    }
+
+    /// The metadata-reader inventory shape, on locally prepared assets.
+    func testInventoryWithoutDecompiledSourcesNamesTheMetadataReader() throws {
+        let payload = repository.appendingPathComponent("analysis/payload")
+        guard FileManager.default.fileExists(atPath: payload.appendingPathComponent("inzonehub.dll").path) else {
+            throw XCTSkip("Run make assets to prepare analysis/payload.")
+        }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("inzone-inventory-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try AssetExport.reverseEngineeringInventory(payload: payload, decompiled: nil, decompilerVersion: nil, destination: output)
+        let value = try XCTUnwrap(JSONSupport.decode(Data(contentsOf: output)) as? [String: Any])
+        XCTAssertEqual(value["schema_version"] as? Int, 2)
+        XCTAssertNil(value["decompiler"])
+        let extractor = try XCTUnwrap(value["extractor"] as? [String: Any])
+        XCTAssertEqual(extractor["name"] as? String, "inzone-managed-reader")
+        XCTAssertEqual(extractor["version"] as? Int, 1)
+        let managed = try XCTUnwrap(value["managed_sources"] as? [[String: Any]])
+        XCTAssertEqual(managed.compactMap { $0["type"] as? String }, AssetExport.managedSourceTargets.map(\.typeName))
+        XCTAssertTrue(managed.allSatisfy { Set($0.keys) == ["feature_area", "type"] })
     }
 
     func testIncompleteInventoryPreservesExistingOutput() throws {

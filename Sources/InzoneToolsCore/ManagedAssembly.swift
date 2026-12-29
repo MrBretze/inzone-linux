@@ -82,6 +82,10 @@ struct ManagedAssembly {
         case 0x20B: directories = optional + 112
         default: throw Self.invalid("unknown optional header")
         }
+        // NumberOfRvaAndSizes precedes the data directories; entry 14 is the CLI header.
+        guard try u32(directories - 4) >= 15, directories + 15 * 8 <= optional + optionalSize else {
+            throw Self.invalid("missing CLI header directory")
+        }
         let cliRVA = try u32(directories + 14 * 8)
         guard cliRVA != 0 else { throw Self.invalid("not a managed assembly") }
         var sections = [(virtualAddress: Int, virtualSize: Int, rawOffset: Int, rawSize: Int)]()
@@ -90,16 +94,7 @@ struct ManagedAssembly {
             sections.append((try u32(header + 12), try u32(header + 8), try u32(header + 20), try u32(header + 16)))
         }
         self.sections = sections
-
-        func offset(_ rva: Int) throws -> Int {
-            for section in sections where rva >= section.virtualAddress
-                && rva < section.virtualAddress + max(section.virtualSize, section.rawSize) {
-                let result = section.rawOffset + (rva - section.virtualAddress)
-                guard result < bytes.count else { break }
-                return result
-            }
-            throw Self.invalid("RVA outside the image")
-        }
+        func offset(_ rva: Int) throws -> Int { try Self.fileOffset(rva, sections: sections, count: bytes.count) }
 
         let cli = try offset(cliRVA)
         let metadata = try offset(try u32(cli + 8))
@@ -112,7 +107,7 @@ struct ManagedAssembly {
             let start = metadata + (try u32(cursor))
             let size = try u32(cursor + 4)
             cursor += 8
-            guard let terminator = bytes[cursor...].prefix(32).firstIndex(of: 0) else {
+            guard cursor < bytes.count, let terminator = bytes[cursor...].prefix(32).firstIndex(of: 0) else {
                 throw Self.invalid("unterminated stream name")
             }
             let name = String(decoding: bytes[cursor..<terminator], as: UTF8.self)
@@ -127,12 +122,15 @@ struct ManagedAssembly {
         stringsHeap = strings
         blobHeap = blob
 
+        // The #~ header is 24 bytes: reserved, versions, HeapSizes, reserved, Valid, Sorted.
+        guard tables.count >= 24 else { throw Self.invalid("metadata table stream is too short") }
         let heapSizes = bytes[tables.lowerBound + 6]
         let valid = try Self.read(bytes, tables.lowerBound + 8, width: 8)
         guard valid >> Self.schemas.count == 0 else { throw Self.invalid("unsupported metadata table") }
         var counts = [Int](repeating: 0, count: Self.schemas.count)
         cursor = tables.lowerBound + 24
         for index in counts.indices where valid & (1 << index) != 0 {
+            guard cursor + 4 <= tables.upperBound else { throw Self.invalid("metadata row counts exceed their stream") }
             counts[index] = try u32(cursor)
             cursor += 4
         }
@@ -227,7 +225,8 @@ struct ManagedAssembly {
             if enclosing == nil ? !nested.contains(row) : nested.contains(row) { found.append(row) }
         }
         guard found.count == 1 else {
-            throw InzoneError.message("Managed type not found exactly once: \(namespace).\(name)")
+            throw InzoneError.message("Managed type not found exactly once: "
+                + TerminalOutput.escaped(namespace + "." + name))
         }
         return found[0]
     }
@@ -265,18 +264,49 @@ struct ManagedAssembly {
         return result
     }
 
+    /// `Namespace.Name` of a type definition; nested types have no namespace.
+    func typeName(_ row: Int) throws -> String {
+        let namespace = try string(cell(.typeDef, row, 2))
+        let name = try string(cell(.typeDef, row, 1))
+        return namespace.isEmpty ? name : namespace + "." + name
+    }
+
+    /// The type definition whose field or method list contains `row`. ECMA-335 II.22.37 orders the
+    /// lists: each type owns the rows from its start up to the next type's start.
+    private func definingType(of row: Int, column: Int, table: Table) throws -> String {
+        var low = 1
+        var high = rows(.typeDef)
+        var found: Int?
+        while low <= high {
+            let middle = (low + high) / 2
+            if try cell(.typeDef, middle, column) <= row {
+                found = middle
+                low = middle + 1
+            } else {
+                high = middle - 1
+            }
+        }
+        guard let type = found, try memberRange(type, column: column, table: table).contains(row) else {
+            throw Self.invalid("member without a defining type")
+        }
+        return try typeName(type)
+    }
+
     /// Resolves a field or method token (`Field`, `MethodDef`, or `MemberRef`).
     func member(_ token: UInt32) throws -> MemberName {
         let row = Int(token & 0x00FF_FFFF)
         switch Int(token >> 24) {
         case Table.field.rawValue:
-            return MemberName(owner: "", name: try fieldName(row), signature: try blob(cell(.field, row, 2)))
+            return MemberName(owner: try definingType(of: row, column: 4, table: .field), name: try fieldName(row),
+                              signature: try blob(cell(.field, row, 2)))
         case Table.methodDef.rawValue:
-            return MemberName(owner: "", name: try methodName(row), signature: try blob(cell(.methodDef, row, 4)))
+            return MemberName(owner: try definingType(of: row, column: 5, table: .methodDef), name: try methodName(row),
+                              signature: try blob(cell(.methodDef, row, 4)))
         case Table.memberRef.rawValue:
             let parent = try cell(.memberRef, row, 0)
             let owner: String
             switch parent & 0x7 {
+            case 0: owner = try typeName(parent >> 3)
             case 1:
                 let reference = parent >> 3
                 owner = try string(cell(.typeRef, reference, 2)) + "." + string(cell(.typeRef, reference, 1))
@@ -295,17 +325,16 @@ struct ManagedAssembly {
     func instructions(ofMethod row: Int) throws -> [Instruction] {
         let rva = try cell(.methodDef, row, 0)
         guard rva != 0 else { throw Self.invalid("method has no body") }
-        var start: Int?
-        for section in sections where rva >= section.virtualAddress && rva < section.virtualAddress + section.rawSize {
-            start = section.rawOffset + (rva - section.virtualAddress)
-        }
-        guard let header = start, header < bytes.count else { throw Self.invalid("method body outside the image") }
+        let header = try Self.fileOffset(rva, sections: sections, count: bytes.count)
         let code: Range<Int>
         switch bytes[header] & 0x3 {
         case 0x2:
             code = (header + 1)..<(header + 1 + Int(bytes[header] >> 2))
         case 0x3:
+            // Fat header: flags and size (in dwords, at least 3), MaxStack, CodeSize, LocalVarSigTok.
+            guard header + 12 <= bytes.count else { throw Self.invalid("method header outside the image") }
             let headerSize = Int(bytes[header + 1] >> 4) * 4
+            guard headerSize >= 12 else { throw Self.invalid("invalid fat method header") }
             let size = try Self.read(bytes, header + 4, width: 4)
             code = (header + headerSize)..<(header + headerSize + size)
         default:
@@ -321,7 +350,8 @@ struct ManagedAssembly {
         func signed(_ offset: Int, _ width: Int) throws -> Int64 {
             let raw = try read(code, offset, width: width)
             let bits = width * 8
-            return bits == 64 ? Int64(bitPattern: UInt64(raw)) : Int64(raw) - (raw >= 1 << (bits - 1) ? Int64(1) << bits : 0)
+            // An 8-byte read already holds the two's-complement bit pattern in Int.
+            return bits == 64 ? Int64(raw) : Int64(raw) - (raw >= 1 << (bits - 1) ? Int64(1) << bits : 0)
         }
         while position < code.count {
             let start = position
@@ -380,6 +410,19 @@ struct ManagedAssembly {
     }
 
     // MARK: - Primitives
+
+    /// File offset of an RVA, inside a section's virtual or raw extent and inside the file.
+    private static func fileOffset(
+        _ rva: Int, sections: [(virtualAddress: Int, virtualSize: Int, rawOffset: Int, rawSize: Int)], count: Int
+    ) throws -> Int {
+        for section in sections where rva >= section.virtualAddress
+            && rva < section.virtualAddress + max(section.virtualSize, section.rawSize) {
+            let result = section.rawOffset + (rva - section.virtualAddress)
+            guard result < count else { break }
+            return result
+        }
+        throw invalid("RVA outside the image")
+    }
 
     private static func read(_ bytes: [UInt8], _ offset: Int, width: Int) throws -> Int {
         guard offset >= 0, offset + width <= bytes.count else { throw invalid("read outside the image") }

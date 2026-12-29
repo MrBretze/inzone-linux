@@ -105,7 +105,7 @@ enum ManagedAssetReader {
                 let member = try assembly.member(instruction.token!)
                 if case .array(let index) = pop(), member.name.hasPrefix("Table") {
                     guard assignments.updateValue(index, forKey: String(member.name.dropFirst(5))) == nil else {
-                        throw InzoneError.message("Unexpected duplicate Sony EQ table: \(member.name).")
+                        throw InzoneError.message("Unexpected duplicate Sony EQ table: \(TerminalOutput.escaped(member.name)).")
                     }
                 }
                 stack.removeAll()
@@ -122,7 +122,9 @@ enum ManagedAssetReader {
                 try (0..<array.columns).map { column -> Double in
                     guard let value = array.values[row * array.columns + column] else { return 0 }
                     guard let number = value.doubleValue else {
-                        throw InzoneError.message("Unexpected Sony EQ table: invalid coefficient in \(name).")
+                        throw InzoneError.message(
+                            "Unexpected Sony EQ table: invalid coefficient in \(TerminalOutput.escaped(name))."
+                        )
                     }
                     return number
                 }
@@ -166,10 +168,19 @@ enum ManagedAssetReader {
 
     // MARK: - Presets
 
+    /// Layout assumption: each `EQ_PRESET` case of the pinned assembly assigns its gains within this many
+    /// instructions of its switch target, before the case branches away. Scanning stops there.
+    static let presetCaseInstructionLimit = 512
+
     /// Returns the constant EQ gains assigned per `EQ_PRESET` case, keyed by preset name and band field.
+    ///
+    /// A gain is an integer constant followed by a call to a `set_EQGain_*` property setter of
+    /// `SoundQualitySettingsViewModel` itself. Calls through `MethodSpec` tokens (generic methods) are
+    /// skipped; any other token that does not resolve is an error.
     static func presetGains(_ assembly: ManagedAssembly) throws -> [String: [String: Int]] {
         let names = try assembly.enumConstants(of: assembly.typeDef(namespace: presetEnumNamespace, name: presetEnumName))
         let type = try assembly.typeDef(namespace: presetTypeNamespace, name: presetTypeName)
+        let owner = presetTypeNamespace + "." + presetTypeName
         var result = [String: [String: Int]]()
         for method in try assembly.methods(of: type) {
             guard try assembly.cell(.methodDef, method, 0) != 0 else { continue }
@@ -182,22 +193,25 @@ enum ManagedAssetReader {
                     base = offset
                 }
                 for (caseIndex, target) in targets.enumerated() {
-                    guard let name = names[base + Int64(caseIndex)], var cursor = index[target] else { continue }
+                    let (value, overflow) = base.addingReportingOverflow(Int64(caseIndex))
+                    guard !overflow, let name = names[value], var cursor = index[target] else { continue }
                     var gains = [String: Int]()
-                    while cursor < code.count, cursor - index[target]! < 512 {
+                    while cursor < code.count, cursor - index[target]! < presetCaseInstructionLimit {
                         let current = code[cursor]
-                        if [0x28, 0x6F].contains(current.opcode), let token = current.token,
-                           let member = try? assembly.member(token), member.name.hasPrefix("set_EQGain_"),
-                           cursor > 0, let gain = code[cursor - 1].integerConstant,
-                           let value = Int(exactly: gain) {
-                            gains[String(member.name.dropFirst(4))] = value
+                        if [0x28, 0x6F].contains(current.opcode), let token = current.token, token >> 24 != 0x2B {
+                            let member = try assembly.member(token)
+                            if member.owner == owner, member.name.hasPrefix("set_EQGain_"),
+                               cursor > 0, let gain = code[cursor - 1].integerConstant,
+                               let value = Int(exactly: gain) {
+                                gains[String(member.name.dropFirst(4))] = value
+                            }
                         }
                         if [0x2A, 0x38, 0x2B, 0xDD, 0xDE, 0x45].contains(current.opcode), cursor != index[target] { break }
                         cursor += 1
                     }
                     guard !gains.isEmpty else { continue }
                     if let existing = result[name], existing != gains {
-                        throw InzoneError.message("Conflicting Sony preset definitions: \(name).")
+                        throw InzoneError.message("Conflicting Sony preset definitions: \(TerminalOutput.escaped(name)).")
                     }
                     result[name] = gains
                 }

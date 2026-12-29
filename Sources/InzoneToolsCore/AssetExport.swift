@@ -263,7 +263,9 @@ public enum AssetExport {
             "firmware_artifacts": firmwareArtifacts,
             "firmware_policy": "version-query-and-static-catalog-only",
             "managed_sources": managedSources,
-            "schema_version": 1,
+            // Version 2: managed_sources entries carry file, sha256 and size only with decompiled
+            // sources, recorded under "decompiler"; otherwise "extractor" names the metadata reader.
+            "schema_version": 2,
             "scope": "implemented-non-account-features",
             "source_artifacts": sourceArtifacts,
         ]

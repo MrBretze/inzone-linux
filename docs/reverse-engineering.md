@@ -56,7 +56,10 @@ The extraction workflow does not execute the Windows installer, PE payloads, or
 firmware tools. Built-in MSI, cabinet, and ECMA-335 metadata readers process
 copied input in a private staging directory; ILSpy is only used when
 `--ilspycmd` is passed to write decompiled sources for review. `inzone-tools export-inventory` records the selected
-managed types and feature payloads with their size and SHA-256. Firmware-related
+managed types and feature payloads with their size and SHA-256. Inventory `schema_version` 2 has two shapes: with
+decompiled sources, `decompiler` names ILSpy and each `managed_sources` entry has its `file`, `sha256` and `size`;
+without them, `extractor` names the built-in metadata reader and each entry only confirms that the type is present
+in the assembly. Firmware-related
 artifacts are included only in a `catalog-only-do-not-execute` inventory and are
 never exported as runtime assets.
 
