@@ -20,7 +20,9 @@ public enum AudioStackRequirements {
             let required = minimum.prefix(2).map(String.init).joined(separator: ".")
             let output: String
             do {
-                output = try runner.run(["env", "LC_ALL=C", program, "--version"], input: nil, timeout: 5)
+                // Absolute, so the runner does not wrap it in a second /usr/bin/env; env exits 127
+                // when the program is missing.
+                output = try runner.run(["/usr/bin/env", "LC_ALL=C", program, "--version"], input: nil, timeout: 5)
             } catch let error as CommandError where error.status == 127 {
                 problems.append("\(name) \(required) or newer is required, but \(name) is not installed.")
                 continue

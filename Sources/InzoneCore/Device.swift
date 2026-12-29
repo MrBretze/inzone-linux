@@ -704,7 +704,7 @@ public final class InzoneDevice: @unchecked Sendable {
         for (key, target, category) in hostTargets {
             let command = category == "sinks" ? "get-sink-volume" : "get-source-volume"
             guard let output = try hostQuery([command, target], runner: runner) else { continue }
-            guard let value = firstPercentage(in: output) else {
+            guard let value = channelPercentage(in: output) else {
                 throw InzoneError.message("Invalid host audio status for \(target).")
             }
             result[key] = value
@@ -722,19 +722,29 @@ public final class InzoneDevice: @unchecked Sendable {
     /// Returns nil when the node does not exist, for example while the dongle is disconnected.
     private static func hostQuery(_ arguments: [String], runner: any CommandRunning) throws -> String? {
         do {
-            return try runner.run(["env", "LC_ALL=C", "pactl"] + arguments, input: nil, timeout: 5)
+            // Absolute, so the runner does not wrap it in a second /usr/bin/env.
+            return try runner.run(["/usr/bin/env", "LC_ALL=C", "pactl"] + arguments, input: nil, timeout: 5)
         } catch let error as CommandError where error.output.contains("No such entity") {
             return nil
         }
     }
 
-    static func firstPercentage(in text: String) -> Int? {
-        let characters = Array(text)
-        guard let sign = characters.firstIndex(of: "%") else { return nil }
-        var start = sign
-        while start > 0, characters[start - 1].isASCII, characters[start - 1].isNumber { start -= 1 }
-        guard start < sign else { return nil }
-        return Int(String(characters[start..<sign]))
+    /// The volume in `pactl get-sink-volume` or `get-source-volume` output, such as
+    /// `Volume: front-left: 27525 /  42% / -22.61 dB,   front-right: ...`. Like the earlier JSON
+    /// reader, it takes front-left, then mono, then the first channel by name.
+    static func channelPercentage(in text: String) -> Int? {
+        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix("Volume:") }) else { return nil }
+        var channels: [String: Int] = [:]
+        for channel in line.dropFirst("Volume:".count).split(separator: ",") {
+            let fields = channel.split(separator: ":", maxSplits: 1)
+            guard fields.count == 2,
+                  let percent = fields[1].split(separator: "/")
+                    .map({ $0.trimmingCharacters(in: .whitespaces) })
+                    .first(where: { $0.hasSuffix("%") }),
+                  let value = Int(percent.dropLast()) else { continue }
+            channels[fields[0].trimmingCharacters(in: .whitespaces)] = value
+        }
+        return channels["front-left"] ?? channels["mono"] ?? channels.keys.sorted().first.flatMap { channels[$0] }
     }
 
     public static func setHostField(_ name: String, value: Int, runner: any CommandRunning) throws {

@@ -185,10 +185,10 @@ final class DeviceTests: XCTestCase {
         let levels = try InzoneDevice.hostLevels(runner: runner)
         XCTAssertEqual(levels, ["game_volume": 42, "mic_volume": 70, "mic_mute": 1])
         XCTAssertEqual(runner.calls, [
-            ["env", "LC_ALL=C", "pactl", "get-sink-volume", "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"],
-            ["env", "LC_ALL=C", "pactl", "get-sink-volume", "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat"],
-            ["env", "LC_ALL=C", "pactl", "get-source-volume", "alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat"],
-            ["env", "LC_ALL=C", "pactl", "get-source-mute", "alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-game"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-sink-volume", "alsa_output.usb-Sony_INZONE_H9_II-00.stereo-chat"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-source-volume", "alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat"],
+            ["/usr/bin/env", "LC_ALL=C", "pactl", "get-source-mute", "alsa_input.usb-Sony_INZONE_H9_II-00.mono-chat"],
         ])
     }
 
@@ -199,8 +199,22 @@ final class DeviceTests: XCTestCase {
         XCTAssertThrowsError(try InzoneDevice.hostLevels(runner: unavailable))
         let unreadable = DeviceRunner { _ in .success("Volume: unknown\n") }
         XCTAssertThrowsError(try InzoneDevice.hostLevels(runner: unreadable))
-        XCTAssertNil(InzoneDevice.firstPercentage(in: "no value"))
-        XCTAssertEqual(InzoneDevice.firstPercentage(in: "mono: 65536 / 100% / 0.00 dB"), 100)
+        XCTAssertNil(InzoneDevice.channelPercentage(in: "no value"))
+        XCTAssertNil(InzoneDevice.channelPercentage(in: "Volume: unknown\n"))
+        XCTAssertEqual(InzoneDevice.channelPercentage(in: "Volume: mono: 65536 / 100% / 0.00 dB\n"), 100)
+    }
+
+    func testHostVolumePrefersFrontLeftThenMonoThenFirstChannelByName() {
+        XCTAssertEqual(InzoneDevice.channelPercentage(in:
+            "Volume: front-right: 32768 /  50% / -18.06 dB,   front-left: 27525 /  42% / -22.61 dB\n        balance -0.16\n"
+        ), 42)
+        XCTAssertEqual(InzoneDevice.channelPercentage(in:
+            "Volume: aux1: 26214 /  40% / -23.88 dB,   mono: 19661 /  30% / -31.37 dB\n"
+        ), 30)
+        XCTAssertEqual(InzoneDevice.channelPercentage(in:
+            "Volume: aux1: 26214 /  40% / -23.88 dB,   aux0: 19661 /  30% / -31.37 dB\n"
+        ), 30)
+        XCTAssertEqual(InzoneDevice.channelPercentage(in: "Volume: front-left: 0 /   0% / -inf dB,   front-right: 0 /   0% / -inf dB\n"), 0)
     }
 
     func testTransportReassemblesFragmentsAndMatchesMultipartReplies() throws {

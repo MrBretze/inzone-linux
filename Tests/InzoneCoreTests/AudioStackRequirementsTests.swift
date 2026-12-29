@@ -15,7 +15,7 @@ final class AudioStackRequirementsTests: XCTestCase {
         let runner = VersionRunner(versions: ["pipewire": "1.4.0", "wireplumber": "0.5.18"])
         XCTAssertNil(AudioStackRequirements.problem(runner: runner))
         XCTAssertEqual(runner.calls, [
-            ["env", "LC_ALL=C", "pipewire", "--version"], ["env", "LC_ALL=C", "wireplumber", "--version"],
+            ["/usr/bin/env", "LC_ALL=C", "pipewire", "--version"], ["/usr/bin/env", "LC_ALL=C", "wireplumber", "--version"],
         ])
     }
 

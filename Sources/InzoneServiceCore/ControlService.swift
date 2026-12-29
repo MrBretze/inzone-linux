@@ -111,7 +111,10 @@ public final class LiveControlBackend: ControlBackend {
     private let runner: any CommandRunning
     private let controller: ProfileController
     private let offline: Bool
-    /// Installed PipeWire and WirePlumber versions do not change while the service runs.
+    /// Installed PipeWire and WirePlumber versions do not change while the service runs, so they are
+    /// checked once: nil means not checked yet, `.some(nil)` checked without a problem. Not locked:
+    /// `inzone_dbus_serve` dispatches requests one at a time (see `ControlDispatcher`). Add a lock
+    /// before calling `state()` from more than one thread.
     private var audioStackProblem: String??
 
     public init(paths: InzonePaths = InzonePaths(), runner: any CommandRunning = SystemCommandRunner(), offline: Bool = false) {
